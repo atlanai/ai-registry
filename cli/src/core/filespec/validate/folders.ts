@@ -164,9 +164,11 @@ export async function folderProblems(
   for (const message of versionProblems(manifest, folder, present, contents)) {
     problems.push({ path: where, message });
   }
-  const copy = await liftedDrift(root, where, manifest, contents, folder.name);
+  const envelope = await envelopeAt(root, where);
+  const readable = "document" in envelope ? envelope.document : undefined;
+  const copy = liftedDrift(readable, manifest, contents, folder.name);
   if (copy !== undefined) problems.push({ path: `${where}/${ENVELOPE}`, message: copy });
-  for (const to of await dependsOn(root, where)) {
+  for (const to of dependsOn(readable)) {
     if (!held.has(to)) {
       problems.push({
         path: where,
@@ -175,7 +177,7 @@ export async function folderProblems(
     }
   }
 
-  problems.push(...(await unwritable(root, where)));
+  problems.push(...unwritable(where, readable));
 
   const releasedHere = released.get(where);
   if (releasedHere !== undefined) {
@@ -192,7 +194,7 @@ export async function folderProblems(
   if (!pinned.has(folder.version)) return { problems, stale: true };
   if (releasedHere !== undefined) return { problems, stale: false };
   // Released: the envelope must still describe exactly the bytes it was released with.
-  const drift = await drifted(root, where, blobUrl, present, pinned.get(folder.version));
+  const drift = await drifted(root, where, envelope, blobUrl, present, pinned.get(folder.version));
   if (drift?.blobOf !== undefined) {
     problems.push({
       path: drift.path,
@@ -209,19 +211,28 @@ export async function folderProblems(
   return { problems, stale: false };
 }
 
+// Read once per folder for every check below; only the drift check reports a read that failed.
+type EnvelopeRead = { document: unknown } | { error: unknown };
+
+async function envelopeAt(root: string, at: string): Promise<EnvelopeRead> {
+  try {
+    return { document: await readJson(rootReader(root), `${at}/${ENVELOPE}`) };
+  } catch (error) {
+    return { error };
+  }
+}
+
 /**
  * A spec lifted from a validated file must say what the file says, or a client reading the
  * envelope would see something other than what was checked.
  */
-async function liftedDrift(
-  root: string,
-  where: string,
+function liftedDrift(
+  envelope: unknown,
   manifest: KindManifest,
   contents: ReadonlyMap<string, string>,
   name: string,
-): Promise<string | undefined> {
+): string | undefined {
   if (schemaFiles(manifest).length === 0) return undefined;
-  const envelope = await readJson(rootReader(root), `${where}/${ENVELOPE}`).catch(() => undefined);
   if (!isRecord(envelope) || envelope.spec === undefined) return undefined;
   const expected = specOf(manifest, contents, name);
   if (expected === undefined || isDeepStrictEqual(envelope.spec, expected)) return undefined;
@@ -242,10 +253,9 @@ interface FolderContext {
   newest: ReadonlyMap<string, string>;
 }
 
-async function dependsOn(root: string, at: string): Promise<string[]> {
-  // The drift check reports an envelope that will not read.
-  const raw = await readJson(rootReader(root), `${at}/${ENVELOPE}`).catch(() => undefined);
-  const edges = isRecord(raw) ? raw.relationships : undefined;
+// The drift check reports an envelope that will not read.
+function dependsOn(envelope: unknown): string[] {
+  const edges = isRecord(envelope) ? envelope.relationships : undefined;
   if (!Array.isArray(edges)) return [];
   return edges.flatMap((edge) => {
     const { rel_type: type, to } = (edge ?? {}) as { rel_type?: unknown; to?: unknown };
@@ -254,10 +264,8 @@ async function dependsOn(root: string, at: string): Promise<string[]> {
 }
 
 /** Described paths no client writes, by the grammar every reader enforces. */
-async function unwritable(root: string, at: string): Promise<Problem[]> {
-  // As in `dependsOn`.
-  const raw = await readJson(rootReader(root), `${at}/${ENVELOPE}`).catch(() => undefined);
-  const files = isRecord(raw) && Array.isArray(raw.files) ? raw.files : [];
+function unwritable(at: string, envelope: unknown): Problem[] {
+  const files = isRecord(envelope) && Array.isArray(envelope.files) ? envelope.files : [];
   const paths = files.flatMap((file) =>
     isRecord(file) && typeof file.path === "string" ? [file.path] : [],
   );
@@ -294,16 +302,15 @@ function moveEdit(folder: Folder, context: Pick<FolderContext, "restoreFrom" | "
 async function drifted(
   root: string,
   at: string,
+  read: EnvelopeRead,
   blobUrl: string,
   present: ReadonlySet<string>,
   pinned: unknown,
 ): Promise<{ path: string; message: string; blobOf?: string } | undefined> {
-  let raw: unknown;
-  try {
-    raw = await readJson(rootReader(root), `${at}/${ENVELOPE}`);
-  } catch (error) {
-    if (unparsed(error)) return { path: `${at}/${ENVELOPE}`, message: "is not valid JSON" };
+  if ("error" in read && unparsed(read.error)) {
+    return { path: `${at}/${ENVELOPE}`, message: "is not valid JSON" };
   }
+  const raw = "document" in read ? read.document : undefined;
   if (raw === undefined) return { path: `${at}/${ENVELOPE}`, message: "is missing" };
   // Released as an object with metadata, so JSON of any other shape is an edit.
   if (!isRecord(raw) || !isRecord(raw.metadata)) {

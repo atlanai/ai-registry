@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { CONCURRENCY, limiter } from "#adapter/concurrency.ts";
 import { messageOf } from "#adapter/errors.ts";
 import { DEFAULT_BLOB_URL, readRegistry } from "#adapter/filespec/documents.ts";
 import { rootReader } from "#adapter/filespec/folder.ts";
@@ -13,7 +14,7 @@ import {
 } from "#adapter/filespec/names.ts";
 import { isVersion } from "#adapter/spec/ref.ts";
 import { quoted } from "#adapter/text.ts";
-import { versionFolders } from "#core/filespec/indexer.ts";
+import { type VersionFolder, versionFolders } from "#core/filespec/indexer.ts";
 import { kindsOf, manifestProblems } from "#core/filespec/kind-manifests.ts";
 import { subdirectories } from "#core/fs/tree.ts";
 import { baseDiff, droppedReleases, releasedChanges } from "./base.ts";
@@ -67,10 +68,8 @@ export async function validateRoot(
   const listings = new Map<string, Map<string, unknown>>();
   let stale = false;
 
-  for (const folder of folders) {
-    namespaces.add(folder.namespace);
-    artifacts.add(`${folder.namespace}/${folder.kind}/${folder.name}`);
-    const checked = await folderProblems(root, folder, {
+  const checked = await eachFolder(folders, (folder) =>
+    folderProblems(root, folder, {
       kinds,
       held,
       released,
@@ -78,9 +77,15 @@ export async function validateRoot(
       blobUrl,
       restoreFrom: diff?.ref ?? "HEAD",
       newest,
-    });
-    problems.push(...checked.problems);
-    if (checked.stale) stale = true;
+    }),
+  );
+  for (const [at, folder] of folders.entries()) {
+    namespaces.add(folder.namespace);
+    artifacts.add(`${folder.namespace}/${folder.kind}/${folder.name}`);
+    const result = checked[at] as Checked;
+    if ("error" in result) throw result.error;
+    problems.push(...result.problems);
+    if (result.stale) stale = true;
   }
 
   const listedIn = new Set(
@@ -105,6 +110,42 @@ export async function validateRoot(
     versions: folders.length,
     problems,
   };
+}
+
+type Checked = Awaited<ReturnType<typeof folderProblems>> | { error: unknown };
+
+/**
+ * Artifacts are checked at the same time, each one's versions in order, so its `versions.json`
+ * is read once. A failure is thrown in folder order, as a check one at a time would throw it.
+ */
+async function eachFolder(
+  folders: readonly VersionFolder[],
+  check: (folder: VersionFolder) => ReturnType<typeof folderProblems>,
+): Promise<Checked[]> {
+  const byArtifact = new Map<string, number[]>();
+  for (const [at, folder] of folders.entries()) {
+    const key = `${folder.namespace}/${folder.kind}/${folder.name}`;
+    const ats = byArtifact.get(key);
+    if (ats === undefined) byArtifact.set(key, [at]);
+    else ats.push(at);
+  }
+  const checked: Checked[] = [];
+  const bounded = limiter(CONCURRENCY);
+  await Promise.all(
+    [...byArtifact.values()].map((ats) =>
+      bounded(async () => {
+        for (const at of ats) {
+          try {
+            checked[at] = await check(folders[at] as VersionFolder);
+          } catch (error) {
+            checked[at] = { error };
+            return;
+          }
+        }
+      }),
+    ),
+  );
+  return checked;
 }
 
 /** Every folder under `artifacts/` the path grammar refuses, named at the level it breaks. */
