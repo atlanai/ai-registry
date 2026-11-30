@@ -213,9 +213,9 @@ const Artifact = Type.Object(
 /** The shape of `manifest.lock.yml`, as written. Reading is deliberately looser. */
 export const Lockfile = Type.Object(
   {
-    version: Type.Union([Type.Literal(1), Type.Literal(LOCK_VERSION)], {
+    version: Type.Literal(LOCK_VERSION, {
       description:
-        "2 when an artifact records config entries or is a semantic model, else 1. Any other version is refused rather than guessed at.",
+        "Always 1. A lock an unreleased build wrote as 2 still reads; any other version is refused rather than guessed at.",
     }),
     registries: Type.Optional(Type.Record(Type.String(), Registry)),
     artifacts: Type.Optional(Type.Record(Type.String(), Artifact)),

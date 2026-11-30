@@ -46,7 +46,7 @@ test("installs an MCP server into Claude Code's .mcp.json, sees an edit, and rem
     },
   });
   const lock = await readFile(join(project, ".registry", "manifest.lock.yml"), "utf8");
-  expect(lock).toContain("version: 2\n");
+  expect(lock).toContain("version: 1\n");
   expect(lock).toContain("file: .mcp.json");
 
   written.mcpServers["issue-tracker"].args.push("--verbose");
