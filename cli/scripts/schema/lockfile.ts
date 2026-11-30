@@ -215,7 +215,7 @@ export const Lockfile = Type.Object(
   {
     version: Type.Literal(LOCK_VERSION, {
       description:
-        "Always 1. A lock an unreleased build wrote as 2 still reads; any other version is refused rather than guessed at.",
+        "Lockfile format version (1). Incremented only for changes earlier readers would misinterpret; additive changes keep the same version.",
     }),
     registries: Type.Optional(Type.Record(Type.String(), Registry)),
     artifacts: Type.Optional(Type.Record(Type.String(), Artifact)),

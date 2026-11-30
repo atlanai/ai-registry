@@ -10,7 +10,7 @@
   ],
   "properties": {
     "version": {
-      "description": "Always 1. A lock an unreleased build wrote as 2 still reads; any other version is refused rather than guessed at.",
+      "description": "Lockfile format version (1). Incremented only for changes earlier readers would misinterpret; additive changes keep the same version.",
       "const": 1,
       "type": "number"
     },
