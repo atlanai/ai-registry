@@ -68,13 +68,12 @@ describe("formatLock", () => {
     expect(text.indexOf("lint:")).toBeLessThan(text.indexOf("review:"));
   });
 
-  test("is version 2 with a semantic model, so an older aireg says to update", () => {
+  test("stays version 1 with a semantic model", () => {
     const withModel = lock();
-    expect(formatLock(withModel)).toContain("version: 1\n");
     const review = withModel.artifacts.review as LockArtifact;
     withModel.artifacts.review = { ...review, kind: "semantic_model" };
     const text = formatLock(withModel);
-    expect(text).toContain("version: 2\n");
+    expect(text).toContain("version: 1\n");
     expect(parseLock(text).artifacts.review?.kind).toBe("semantic_model");
   });
 
@@ -285,20 +284,22 @@ describe("config entries", () => {
     digest: "d".repeat(64),
   };
 
-  test("are written as version 2 and read back; a lock without them stays version 1", () => {
+  test("are written in a version 1 lock and read back", () => {
     const value = lock();
     value.artifacts.lint = { ...(value.artifacts.lint as LockArtifact), entries: [receipt] };
     const text = formatLock(value);
-    expect(LOCK_VERSION).toBe(2);
-    expect(text).toContain("version: 2\n");
+    expect(LOCK_VERSION).toBe(1);
+    expect(text).toContain("version: 1\n");
     expect(parseLock(text).artifacts.lint?.entries).toEqual([receipt]);
-    expect(formatLock(lock())).toContain("version: 1\n");
   });
 
-  test("a version 1 lock, which has none, still reads", () => {
-    const text = formatLock(lock());
-    expect(text).toContain("version: 1\n");
-    expect(Object.keys(parseLock(text).artifacts)).toEqual(["lint", "review"]);
+  test("still read from a version 2 lock an unreleased build wrote, which is rewritten as 1", () => {
+    const value = lock();
+    value.artifacts.lint = { ...(value.artifacts.lint as LockArtifact), entries: [receipt] };
+    const earlier = formatLock(value).replace("version: 1\n", "version: 2\n");
+    const read = parseLock(earlier);
+    expect(read.artifacts.lint?.entries).toEqual([receipt]);
+    expect(formatLock(read)).toBe(formatLock(value));
   });
 
   test("refuses a row whose entry it cannot read, or that leaves the project", () => {
