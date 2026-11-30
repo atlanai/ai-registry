@@ -16,7 +16,7 @@ aireg daemon autostart [on | off | status]
 
 The daemon is a background process that runs your [jobs](job.md) on their schedule. Commands that need it start it, so you rarely start it yourself, and several commands starting it at once share one daemon. It also checks for newer versions of aireg and of the adapters you installed, installs any it finds, and restarts itself on them.
 
-The daemon keeps each job's recent runs in `state/aireg.db` under aireg's folder: the newest 200 per job, fewer when a job's runs together record more than 50,000 items. That history is a cache, so a database that can no longer be read is moved aside as `aireg.db.corrupt-<time>` and started again, with a warning in the daemon log. A daemon whose aireg folder is deleted stops on its own.
+The daemon keeps each job's recent runs in `state/aireg.db` under aireg's folder: the newest 200 per job, fewer when a job's runs together record more than 20,000 items. Runs started by hand are kept the same way per account: the newest 50, within 20,000 items. Pruned history gives its space back, so the file shrinks with it. That history is a cache, so a database that can no longer be read is moved aside as `aireg.db.corrupt-<time>` and started again, with a warning in the daemon log; only the newest copy moved aside is kept. A daemon whose aireg folder is deleted stops on its own.
 
 `aireg daemon` on its own runs `aireg daemon status`.
 

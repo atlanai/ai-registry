@@ -1,5 +1,5 @@
-import { chmod, mkdir, rename } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { chmod, mkdir, readdir, rename, rm } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { isAbsent } from "#adapter/files.ts";
 import { quoted } from "#adapter/text.ts";
@@ -27,12 +27,14 @@ import { stateDir } from "#core/store/paths.ts";
 import { toCounts, toEvent, toRun } from "./store-rows.ts";
 import {
   ACTIVE,
+  RUN_EVENTS_PER_ACCOUNT,
   RUN_EVENTS_PER_JOB,
   RUN_HISTORY_PER_ACCOUNT,
   RUN_HISTORY_PER_JOB,
   RUN_SCHEMA,
   RUN_SCHEMA_VERSION,
   RUN_TABLES,
+  WAL_SIZE_LIMIT,
 } from "./store-schema.ts";
 
 type Row = Record<string, unknown>;
@@ -138,12 +140,16 @@ export class SqliteRunStore implements RunStore {
     for (const id of stale) {
       this.#prepare("DELETE FROM runs WHERE job_id = ?").run(id);
     }
+    if (stale.length > 0) {
+      this.#reclaim();
+      this.#checkpoint();
+    }
     return stale.length;
   }
 
   finish(id: string, result: FinishRun): RunRecord {
     this.#sequences.delete(id);
-    return this.#transaction(() => {
+    const finished = this.#transaction(() => {
       const changed = this.#prepare(
         `UPDATE runs SET state = ?, step = NULL, finished_at_ms = ?, error_code = ?, retryable = ?
            WHERE id = ? AND ${ACTIVE}`,
@@ -170,6 +176,8 @@ export class SqliteRunStore implements RunStore {
       this.#prune(record);
       return record;
     });
+    this.#checkpoint();
+    return finished;
   }
 
   get(id: string): RunRecord | undefined {
@@ -276,6 +284,7 @@ export class SqliteRunStore implements RunStore {
         });
       }
       movedAside(to);
+      await dropOlderAside(path, to);
       return SqliteRunStore.#openAt(path);
     }
   }
@@ -389,34 +398,52 @@ export class SqliteRunStore implements RunStore {
 
   /** One-off runs have no job to prune under, so they are capped per account. */
   #prune(run: RunRecord): void {
-    if (run.jobId === undefined) {
-      this.#prepare(
-        `DELETE FROM runs WHERE job_id IS NULL AND account_id = ? AND id NOT IN (
-             SELECT id FROM runs WHERE job_id IS NULL AND account_id = ?
-             ORDER BY requested_at_ms DESC, id DESC LIMIT ?
-           )`,
-      ).run(run.accountId, run.accountId, RUN_HISTORY_PER_ACCOUNT);
-      return;
-    }
     // Up to the run cap and the event budget; the newest is always kept.
+    const [scope, key, cap, budget] =
+      run.jobId === undefined
+        ? [
+            "job_id IS NULL AND account_id = ?",
+            run.accountId,
+            RUN_HISTORY_PER_ACCOUNT,
+            RUN_EVENTS_PER_ACCOUNT,
+          ]
+        : ["job_id = ?", run.jobId, RUN_HISTORY_PER_JOB, RUN_EVENTS_PER_JOB];
     this.#prepare(
-      `DELETE FROM runs WHERE job_id = ? AND id NOT IN (
+      `DELETE FROM runs WHERE ${scope} AND id NOT IN (
            SELECT id FROM (
              SELECT id,
                ROW_NUMBER() OVER newest AS place,
                SUM((SELECT COUNT(*) FROM run_events WHERE run_id = runs.id)) OVER newest AS events
-             FROM runs WHERE job_id = ?
+             FROM runs WHERE ${scope}
              WINDOW newest AS (ORDER BY requested_at_ms DESC, id DESC)
            ) WHERE place = 1 OR (place <= ? AND events <= ?)
          )`,
-    ).run(run.jobId, run.jobId, RUN_HISTORY_PER_JOB, RUN_EVENTS_PER_JOB);
+    ).run(key, key, cap, budget);
+    this.#reclaim();
+  }
+
+  /** Hands the pages a prune freed back to the filesystem, so the file shrinks with the history. */
+  #reclaim(): void {
     this.#database.exec("PRAGMA incremental_vacuum;");
+  }
+
+  /**
+   * Empties the log a prune wrote, which otherwise keeps its size until the next write. Outside
+   * any transaction; busy under a reader, it returns a status and the next prune tries again.
+   */
+  #checkpoint(): void {
+    this.#prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
   }
 }
 
 async function prepare(database: DatabaseSync, path: string, onDisk: boolean): Promise<void> {
+  // Before WAL: switching the journal writes the header, after which a new file ignores it.
+  database.exec("PRAGMA auto_vacuum=INCREMENTAL;");
   // NORMAL under WAL never corrupts; a power cut may lose the newest events, fine for history.
-  database.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA trusted_schema=OFF;");
+  database.exec(
+    `PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA trusted_schema=OFF;
+     PRAGMA journal_size_limit=${WAL_SIZE_LIMIT};`,
+  );
   // SQLite gives a later -wal or -shm the database's own mode.
   if (onDisk) {
     for (const file of [path, `${path}-wal`, `${path}-shm`]) await ownerOnly(file, PRIVATE_FILE);
@@ -425,10 +452,34 @@ async function prepare(database: DatabaseSync, path: string, onDisk: boolean): P
   // History is a cache, so any layout but this one is rebuilt, never migrated.
   if (version !== RUN_SCHEMA_VERSION) {
     const drops = RUN_TABLES.map((table) => `DROP TABLE IF EXISTS ${table};`).join(" ");
-    database.exec("PRAGMA auto_vacuum=INCREMENTAL;");
     database.exec(
       `BEGIN IMMEDIATE; ${drops} ${RUN_SCHEMA} PRAGMA user_version=${RUN_SCHEMA_VERSION}; COMMIT;`,
     );
+  }
+  if (onDisk) convertToIncremental(database);
+}
+
+/**
+ * A file made before auto_vacuum took effect never shrinks, however much is pruned. One VACUUM
+ * converts it; one that fails, such as on a full disk, leaves history as it was.
+ */
+function convertToIncremental(database: DatabaseSync): void {
+  const mode = (database.prepare("PRAGMA auto_vacuum").get() as Row).auto_vacuum;
+  if (mode === 2) return;
+  try {
+    database.exec("VACUUM;");
+  } catch {
+    // Pruning still bounds the history; only the file's size stays at its largest.
+  }
+}
+
+/** Each copy moved aside is a whole database; the newest is enough to diagnose with. */
+async function dropOlderAside(path: string, kept: string): Promise<void> {
+  const prefix = `${basename(path)}.corrupt-`;
+  const names = await readdir(dirname(path)).catch(() => [] as string[]);
+  for (const name of names) {
+    if (!name.startsWith(prefix) || name.startsWith(basename(kept))) continue;
+    await rm(join(dirname(path), name), { force: true }).catch(() => {});
   }
 }
 

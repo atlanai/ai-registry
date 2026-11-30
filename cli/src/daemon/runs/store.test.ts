@@ -7,18 +7,62 @@ import { RunEventType } from "#core/run/model.ts";
 import { test } from "#test/kit/fixtures.ts";
 import { SqliteRunStore } from "./store.ts";
 import {
+  RUN_EVENTS_PER_ACCOUNT,
   RUN_EVENTS_PER_JOB,
   RUN_HISTORY_PER_JOB,
   RUN_SCHEMA,
   RUN_SCHEMA_VERSION,
   RUN_TABLES,
+  WAL_SIZE_LIMIT,
 } from "./store-schema.ts";
 
 // The real budget takes 75,000 writes to cross; pruning is the same at any size.
 vi.mock("./store-schema.ts", async (actual) => ({
   ...(await actual<typeof import("./store-schema.ts")>()),
   RUN_EVENTS_PER_JOB: 1_000,
+  RUN_EVENTS_PER_ACCOUNT: 1_000,
 }));
+
+/** One run of `items` settled events, created, run and finished in order. */
+function fill(
+  store: SqliteRunStore,
+  id: string,
+  at: number,
+  items: number,
+  jobId: string | undefined,
+): void {
+  store.create({
+    id,
+    ...(jobId === undefined ? {} : { jobId }),
+    accountId: "acc_1",
+    configRevision: 1,
+    mode: "sync",
+    trigger: jobId === undefined ? "manual" : "schedule",
+    requestedAtMs: at,
+    deadlineAtMs: 60_000,
+  });
+  store.start(id, "pulling", at);
+  for (let item = 0; item < items; item += 1) {
+    store.progress(id, "pull", {
+      occurredAtMs: at,
+      eventType: RunEventType.ItemSettled,
+      step: "pull",
+      artifact: `artifacts/team/skill/a-long-enough-name-${item}`,
+      outcome: "unchanged",
+      data: { path: `/a/path/long/enough/to/fill/pages/${item}` },
+    });
+  }
+  store.finish(id, { state: "succeeded", finishedAtMs: at + 1 });
+}
+
+function pragma(path: string, name: string): number {
+  const database = new DatabaseSync(path);
+  try {
+    return Number((database.prepare(`PRAGMA ${name}`).get() as Record<string, number>)[name]);
+  } finally {
+    database.close();
+  }
+}
 
 describe("SQLite run store", () => {
   test("commits run state and its ordered event stream together", async () => {
@@ -208,6 +252,18 @@ describe("SQLite run store", () => {
     expect(store.get("run_old")).toBeUndefined();
   });
 
+  test("keeps one-off runs inside an event budget too, and always the newest", async () => {
+    const store = await SqliteRunStore.open(":memory:");
+    onTestFinished(() => store.close());
+    const perRun = Math.ceil(RUN_EVENTS_PER_ACCOUNT / 2) + 1;
+    for (const [index, id] of ["run_old", "run_mid", "run_new"].entries()) {
+      fill(store, id, 1_000 + index, perRun, undefined);
+    }
+    expect(store.get("run_new")).toBeDefined();
+    expect(store.get("run_mid")).toBeUndefined();
+    expect(store.get("run_old")).toBeUndefined();
+  });
+
   test("forgets a job's run history once it is no longer live", async () => {
     const store = await SqliteRunStore.open(":memory:");
     onTestFinished(() => store.close());
@@ -365,6 +421,44 @@ describe("schema versions", () => {
   });
 });
 
+describe("the file on disk", () => {
+  test("is created to shrink, so pruned history gives its pages back", async ({ tmp }) => {
+    const path = join(tmp, "aireg.db");
+    const store = await SqliteRunStore.open(path);
+    for (let run = 0; run < 4; run += 1) fill(store, `run_${run}`, 1_000 + run, 600, "job_1");
+    store.close();
+    expect(pragma(path, "auto_vacuum")).toBe(2);
+    expect(pragma(path, "freelist_count")).toBe(0);
+  });
+
+  test("converts a file made before it could shrink, keeping its history", async ({ tmp }) => {
+    const path = join(tmp, "aireg.db");
+    const old = new DatabaseSync(path);
+    old.exec(`PRAGMA journal_mode=WAL; ${RUN_SCHEMA} PRAGMA user_version=${RUN_SCHEMA_VERSION};`);
+    old.close();
+    expect(pragma(path, "auto_vacuum")).toBe(0);
+    const before = await SqliteRunStore.open(path);
+    fill(before, "run_kept", 1_000, 1, "job_1");
+    before.close();
+
+    const store = await SqliteRunStore.open(path);
+    expect(store.get("run_kept")).toBeDefined();
+    store.close();
+    expect(pragma(path, "auto_vacuum")).toBe(2);
+  });
+
+  test("empties its write-ahead log after a large prune, not at the next write", async ({
+    tmp,
+  }) => {
+    const path = join(tmp, "aireg.db");
+    const store = await SqliteRunStore.open(path);
+    onTestFinished(() => store.close());
+    for (let run = 0; run < 8; run += 1) fill(store, `run_${run}`, 1_000 + run, 900, "job_1");
+    store.forgetJobs(new Set());
+    expect((await stat(`${path}-wal`)).size).toBeLessThanOrEqual(WAL_SIZE_LIMIT);
+  });
+});
+
 describe("an unreadable history database", () => {
   test("is moved aside whole and replaced, so the daemon still starts", async ({ tmp }) => {
     const path = join(tmp, "aireg.db");
@@ -379,5 +473,19 @@ describe("an unreadable history database", () => {
     const aside = basename(moved[0] as string);
     expect((await readdir(tmp)).filter((name) => name.startsWith(aside))).toEqual([aside]);
     store.close();
+  });
+
+  test("keeps only the newest copy moved aside, since each is a whole database", async ({
+    tmp,
+  }) => {
+    const path = join(tmp, "aireg.db");
+    await writeFile(`${path}.corrupt-20260101T000000Z`, "old");
+    await writeFile(`${path}.corrupt-20260101T000000Z-wal`, "old");
+    await writeFile(path, Buffer.alloc(4096, 0xab));
+    const moved: string[] = [];
+    const store = await SqliteRunStore.open(path, (to) => moved.push(to));
+    store.close();
+    const aside = (await readdir(tmp)).filter((name) => name.includes(".corrupt-"));
+    expect(aside).toEqual([basename(moved[0] as string)]);
   });
 });

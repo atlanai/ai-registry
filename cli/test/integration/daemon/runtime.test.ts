@@ -1,11 +1,29 @@
+import { mkdir, stat, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { afterEach, describe, expect, vi } from "vitest";
+import { DAEMON_STDERR_FILE, logPath } from "#core/log/sink.ts";
+import { toolHome } from "#core/store/paths.ts";
 import { cliClient } from "#daemon/rpc/client.ts";
 import { listening, rpcEndpoint } from "#daemon/rpc/endpoint.ts";
 import { runDaemon } from "#daemon/runtime.ts";
 import { test } from "#test/kit/fixtures.ts";
 
 describe("daemon runtime", () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  test("trims its stderr capture while it runs, not only when it starts", async ({ daemon }) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    await daemon.start();
+    const capture = logPath(toolHome(), DAEMON_STDERR_FILE);
+    await mkdir(dirname(capture), { recursive: true });
+    await writeFile(capture, Buffer.alloc(6 * 1024 * 1024, 0x61));
+    vi.advanceTimersByTime(15_000);
+    expect((await stat(capture)).size).toBe(0);
+    expect((await stat(`${capture}.1`)).size).toBe(6 * 1024 * 1024);
+  });
 
   test("exits cleanly when another daemon owns the socket, dropping a token it inherited in any case", async ({
     daemon,

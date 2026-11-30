@@ -11,6 +11,7 @@ import { AiregError, ErrorCode } from "#core/errors.ts";
 import { nullLogger } from "#core/log/logger.ts";
 import type { Logger } from "#core/log/model.ts";
 import { installCrashHandlers, openDaemonLog } from "#core/log/open.ts";
+import { DAEMON_STDERR_FILE, logPath, trimCapture } from "#core/log/sink.ts";
 import { NAME } from "#core/product.ts";
 import {
   ACTIVE_RUN_STATES,
@@ -109,6 +110,8 @@ export class DaemonRuntime {
     // A home deleted under it leaves a daemon nobody can reach or stop.
     const home = toolHome();
     this.#homeWatch = setInterval(() => {
+      // Trimmed at start alone, a daemon that runs for weeks lets its stderr capture grow unbounded.
+      trimCapture(logPath(home, DAEMON_STDERR_FILE));
       if (existsSync(home)) return;
       this.#log.warn("aireg's home is gone, so the daemon is stopping", { home });
       void this.close();
