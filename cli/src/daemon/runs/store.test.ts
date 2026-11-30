@@ -13,7 +13,6 @@ import {
   RUN_SCHEMA,
   RUN_SCHEMA_VERSION,
   RUN_TABLES,
-  WAL_SIZE_LIMIT,
 } from "./store-schema.ts";
 
 // The real budget takes 75,000 writes to cross; pruning is the same at any size.
@@ -447,15 +446,18 @@ describe("the file on disk", () => {
     expect(pragma(path, "auto_vacuum")).toBe(2);
   });
 
-  test("empties its write-ahead log after a large prune, not at the next write", async ({
-    tmp,
-  }) => {
+  test("empties its write-ahead log after a prune, not at the next write", async ({ tmp }) => {
     const path = join(tmp, "aireg.db");
     const store = await SqliteRunStore.open(path);
-    onTestFinished(() => store.close());
-    for (let run = 0; run < 8; run += 1) fill(store, `run_${run}`, 1_000 + run, 900, "job_1");
-    store.forgetJobs(new Set());
-    expect((await stat(`${path}-wal`)).size).toBeLessThanOrEqual(WAL_SIZE_LIMIT);
+    try {
+      for (let run = 0; run < 3; run += 1) fill(store, `run_${run}`, 1_000 + run, 50, "job_1");
+      expect((await stat(`${path}-wal`)).size).toBe(0);
+      fill(store, "run_gone", 2_000, 50, "job_gone");
+      store.forgetJobs(new Set(["job_1"]));
+      expect((await stat(`${path}-wal`)).size).toBe(0);
+    } finally {
+      store.close();
+    }
   });
 });
 
