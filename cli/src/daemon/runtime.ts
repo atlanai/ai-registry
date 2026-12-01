@@ -26,6 +26,7 @@ import { MAX_PAGE_SIZE } from "#core/run/store.ts";
 import { scopeName, toolHome, userScopeDir } from "#core/store/paths.ts";
 import { refreshAutostart, supervised } from "#daemon/autostart/index.ts";
 import { RESTART_EXIT_CODE } from "#daemon/autostart/model.ts";
+import { CacheSweep } from "#daemon/cache-sweep.ts";
 import { loginAccount, logoutAccount, removeAccount } from "#daemon/handlers/account.ts";
 import { resolveConflict, startResolution } from "#daemon/handlers/conflict.ts";
 import { createJob, patchSettings } from "#daemon/handlers/job.ts";
@@ -63,6 +64,7 @@ export class DaemonRuntime {
     () => applyDaemonFollowInstalled(this.#replaceHooks()),
     FOLLOW_INTERVAL_MS,
   );
+  readonly #sweep: CacheSweep;
   readonly #instanceId = `daemon_${randomUUID()}`;
   readonly #startedAtMs = Date.now();
   readonly #stopped = new Set<() => void>();
@@ -78,6 +80,7 @@ export class DaemonRuntime {
     this.#server = new RpcServer(log);
     this.#runner = new SyncRunner(runs, (event) => this.#emit(event), { version, log });
     this.#scheduler = new JobScheduler(runs, this.#runner, log);
+    this.#sweep = new CacheSweep(log, () => this.#busy() || this.#closing !== undefined);
     this.#register();
   }
 
@@ -107,6 +110,7 @@ export class DaemonRuntime {
     this.#scheduler.start();
     this.#minUpdate.start();
     this.#follow.start();
+    this.#sweep.start();
     // A home deleted under it leaves a daemon nobody can reach or stop.
     const home = toolHome();
     this.#homeWatch = setInterval(() => {
@@ -382,6 +386,7 @@ export class DaemonRuntime {
     clearInterval(this.#homeWatch);
     this.#minUpdate.stop();
     this.#follow.stop();
+    this.#sweep.stop();
     this.#scheduler.stop();
     this.#server.drain();
     await this.#runner.stop();

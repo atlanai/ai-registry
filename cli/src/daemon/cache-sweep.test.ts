@@ -1,0 +1,49 @@
+import { mkdir, readdir, stat, utimes } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, vi } from "vitest";
+import { ID as GIT_ID } from "#adapters/git/api.ts";
+import { nullLogger } from "#core/log/logger.ts";
+import { adapterCacheDir, stagedDigestsDir } from "#core/store/paths.ts";
+import { test } from "#test/kit/fixtures.ts";
+import { CacheSweep } from "./cache-sweep.ts";
+
+const DAY_MS = 86_400_000;
+
+async function oldDigest(): Promise<string> {
+  const dir = join(stagedDigestsDir(), "e".repeat(64));
+  await mkdir(dir, { recursive: true });
+  const at = new Date(Date.now() - 40 * DAY_MS);
+  await utimes(dir, at, at);
+  return dir;
+}
+
+test("sweeps once a day, never while the daemon is running a job", async ({ home: _ }) => {
+  let busy = true;
+  const sweep = new CacheSweep(nullLogger(), () => busy);
+  const digest = await oldDigest();
+  expect(await sweep.sweep()).toBeUndefined();
+  expect((await stat(digest)).isDirectory()).toBe(true);
+
+  busy = false;
+  expect(await sweep.sweep()).toEqual({ staging: 1, snapshots: 0 });
+  await oldDigest();
+  expect(await sweep.sweep()).toBeUndefined();
+  expect(await sweep.sweep(Date.now() + DAY_MS + 1)).toEqual({ staging: 1, snapshots: 0 });
+});
+
+test("starts on a timer that a closing daemon stops", async ({ home: _ }) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  try {
+    const sweep = new CacheSweep(nullLogger(), () => false);
+    const swept = vi.spyOn(sweep, "sweep").mockResolvedValue(undefined);
+    sweep.start();
+    vi.advanceTimersByTime(60_000);
+    expect(swept).toHaveBeenCalledTimes(1);
+    sweep.stop();
+    vi.advanceTimersByTime(2 * 60 * 60_000);
+    expect(swept).toHaveBeenCalledTimes(1);
+    expect(await readdir(adapterCacheDir(GIT_ID)).catch(() => [])).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

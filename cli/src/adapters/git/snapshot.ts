@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
+import { cp, lutimes, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { sanitizeName, sha256 } from "#adapter/index.ts";
 import { clone, headCommit } from "./clone.ts";
 import { fail } from "./errors.ts";
 import type { GitLimits } from "./exec.ts";
+import { SHA } from "./resolve.ts";
 import type { SourceSpec } from "./url.ts";
 
 export interface Snapshot {
@@ -34,6 +35,9 @@ const KEPT_PER_REPOSITORY = 2;
 /** Checkouts an open connection in this process still reads, which no prune removes. */
 const IN_USE = new Map<string, number>();
 
+/** Where a clone runs before it moves into the cache. */
+const STAGE_PREFIX = "aireg-stage-";
+
 /** A local registry is read where it lies, so edits a person makes there take effect. */
 export async function snapshot(
   cache: () => string,
@@ -46,10 +50,10 @@ export async function snapshot(
 
   if (commit !== undefined) {
     const cached = snapshotPath(cache(), spec, commit);
-    if (existsSync(cached)) return { root: cached, commit, cached: true };
+    if (existsSync(cached)) return { root: await used(cached), commit, cached: true };
   }
 
-  const staging = await mkdtemp(join(tmpdir(), "aireg-stage-"));
+  const staging = await mkdtemp(join(tmpdir(), STAGE_PREFIX));
   const work = join(staging, "repo");
   try {
     await clone(spec, commit ?? ref, work, limits);
@@ -64,7 +68,7 @@ export async function snapshot(
     const final = snapshotPath(cache(), spec, head);
 
     // A concurrent run may have finished first; its copy is identical.
-    if (existsSync(final)) return { root: final, commit: head, cached: true };
+    if (existsSync(final)) return { root: await used(final), commit: head, cached: true };
 
     await mkdir(dirname(final), { recursive: true });
     try {
@@ -74,11 +78,18 @@ export async function snapshot(
       await cp(work, final, { recursive: true });
     }
     await pruneOlder(dirname(final), head);
-    return { root: final, commit: head, cached: false };
+    return { root: await used(final), commit: head, cached: false };
   } finally {
     // A leftover staging folder costs only disk; the snapshot or its error stands either way.
     await rm(staging, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/** The folder's mtime is when a run last read it, which is what pruning and sweeping go by. */
+async function used(root: string): Promise<string> {
+  const now = new Date();
+  await lutimes(root, now, now).catch(() => {});
+  return root;
 }
 
 /** Keyed by commit, which for git is the content address; shared, so two aliases clone once. */
@@ -105,4 +116,68 @@ async function pruneOlder(repository: string, current: string): Promise<void> {
   );
   const older = dated.sort((left, right) => right.at - left.at).slice(KEPT_PER_REPOSITORY - 1);
   for (const { path } of older) await rm(path, { recursive: true, force: true }).catch(() => {});
+}
+
+/** A host and a slug, which GitLab subgroups nest; nothing aireg writes sits deeper. */
+const MAX_DEPTH = 8;
+
+/** The bare clones `versions.ts` keeps beside the checkouts, which no sweep removes. */
+export const HISTORY_DIR = "history";
+
+/** Times in epoch milliseconds; what was last touched before one goes. */
+export interface SweepCutoffs {
+  /** For a checkout, which a run touches each time it reads it. */
+  unused: number;
+  /** For a clone's staging folder, which only a process that died leaves behind. */
+  abandoned: number;
+}
+
+/**
+ * Removes checkouts under `root` no run has read since `unused`, and clone staging folders a dead
+ * process left; returns how many it removed. Best effort: it never throws.
+ */
+export async function sweepSnapshots(root: string, cutoffs: SweepCutoffs): Promise<number> {
+  return (await sweepStages(cutoffs.abandoned)) + (await sweepCheckouts(root, cutoffs.unused, 0));
+}
+
+async function sweepCheckouts(dir: string, cutoff: number, depth: number): Promise<number> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  let removed = 0;
+  for (const entry of entries) {
+    // A Dirent never follows a link, so a linked folder is neither entered nor removed.
+    if (!entry.isDirectory() || (depth === 0 && entry.name === HISTORY_DIR)) continue;
+    const path = join(dir, entry.name);
+    if (!SHA.test(entry.name) || !existsSync(join(path, ".git"))) {
+      if (depth < MAX_DEPTH) removed += await sweepCheckouts(path, cutoff, depth + 1);
+      continue;
+    }
+    if (IN_USE.has(path) || !(await touchedBefore(path, cutoff))) continue;
+    removed += await removeCounted(path);
+  }
+  return removed;
+}
+
+async function sweepStages(cutoff: number): Promise<number> {
+  const entries = await readdir(tmpdir(), { withFileTypes: true }).catch(() => []);
+  let removed = 0;
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith(STAGE_PREFIX)) continue;
+    const path = join(tmpdir(), entry.name);
+    if (await touchedBefore(path, cutoff, true)) removed += await removeCounted(path);
+  }
+  return removed;
+}
+
+/** `own` also asks that this user made it, as a shared temp folder holds other users' too. */
+async function touchedBefore(path: string, cutoff: number, own = false): Promise<boolean> {
+  const found = await stat(path).catch(() => undefined);
+  if (found === undefined || found.mtimeMs >= cutoff) return false;
+  return !own || process.getuid === undefined || found.uid === process.getuid();
+}
+
+async function removeCounted(path: string): Promise<number> {
+  return rm(path, { recursive: true, force: true }).then(
+    () => 1,
+    () => 0,
+  );
 }

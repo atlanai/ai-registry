@@ -25,6 +25,12 @@ export const DATABASE_FILE = `${NAME}.db`;
 
 export const LOG_FILE = `${NAME}.log`;
 
+/** A fetch in progress beside the digest folders under `cache/.staging/sha256/`. */
+export const STAGING_PREFIX = ".staging-";
+
+/** In the daemon's state folder; its mtime is when the cache was last swept. */
+export const CACHE_SWEPT_FILE = "cache-swept";
+
 /** Usage events: the install ID and the notice shown, in the home, and the path on the release server. */
 export const TELEMETRY_ID_FILE = "telemetry-id";
 export const TELEMETRY_NOTICE_FILE = "telemetry-notice";
