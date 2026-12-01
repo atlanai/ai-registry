@@ -139,6 +139,18 @@ An artifact names what has to be installed with it as `depends_on` relationships
 
 [`aireg add`](add.md) installs them. `bump` carries the last version's dependencies into the new one, so move the versions they name when you release new ones.
 
+### Derivation
+
+A skill or agent copied or adapted from another release can say which one with a `derived_from` relationship, written the same way. A source in another registry also needs that registry's `registry.json` `url` and the source version's `digest` from its `versions.json`:
+
+```json
+{ "relationships": [{ "rel_type": "derived_from", "to": "engineering/skill/pr-review@1.2.0",
+  "registry_url": "https://registry.acme.example",
+  "digest": "sha256:9cf62f496323323fae1dd9a27181de692a9dcfd8d2151d52bd1c3d36bfec6834" }] }
+```
+
+aireg keeps the edge but does not follow it: it does not affect what installs, and the source's status does not carry over. A version without one has unknown lineage. [`examples/fork-registry`](https://github.com/atlanai/ai-registry/tree/main/examples/fork-registry) shows a fork from another registry and a copy within one.
+
 ### Version status
 
 Each version in `versions.json` has a status, which you change by hand and then run [`aireg registry index`](registry.md#aireg-registry-index). `add`, `install`, `update` and background jobs act on it:
