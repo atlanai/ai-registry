@@ -1,0 +1,15 @@
+{
+  "namespace": "platform",
+  "kind": "skill",
+  "name": "pr-review",
+  "latest": "1.0.0",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "digest": "sha256:8de631b2c0d29a61e2fdaa3ac1b77321e26074c1553af31bdd5c2eba32232618",
+      "published_at": "2026-12-01T13:41:22.981Z",
+      "status": "active",
+      "yanked": false
+    }
+  ]
+}

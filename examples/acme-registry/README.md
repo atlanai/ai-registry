@@ -23,7 +23,7 @@ kinds/vendor/mcp/                                    the MCP Registry's server.j
 
 Two identifiers are at work and they are not the same one. The root belongs to the `acme` organization, which is `slug` in `registry.json` and never appears in a path. `engineering` is a namespace inside that root: a team workspace, one of several the organization could hold. A registry with a single team is tempted to give both the same name; this example keeps them distinct so the layout still reads correctly when a second namespace arrives.
 
-`registry.json` omits `url` because a directory has no fixed address; a root served over HTTPS sets it.
+`registry.json` sets `url` to the address the root would have if it were served over HTTPS. A directory has no fixed address, but `url` is the registry's identity, and [fork-registry](../fork-registry/README.md) uses it to name this root as the source of a `derived_from` edge.
 
 ## Two round trips
 

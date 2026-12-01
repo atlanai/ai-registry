@@ -1,0 +1,37 @@
+{
+  "apiVersion": "aireg.sh/v1",
+  "kind": "skill",
+  "metadata": {
+    "name": "pr-review-security",
+    "namespace": "platform",
+    "version": "1.0.0",
+    "description": "Review a pull request only for unsafe input handling, secrets, and permission changes, and leave findings ranked by severity. A copy of pr-review narrowed to security.",
+    "digest": "sha256:7cc4f8259e73b0f23a51cff0ca9743e7201499e922aaebd53f46a2fbf7416218"
+  },
+  "files": [
+    {
+      "path": "SKILL.md",
+      "digest": "sha256:133e12aca20f41472757837eef9c0badd39f32186b9443f0d19b922af8efbdde",
+      "size": 659,
+      "media_type": "text/markdown",
+      "urls": [
+        "SKILL.md"
+      ]
+    }
+  ],
+  "spec": {
+    "name": "pr-review-security",
+    "description": "Review a pull request only for unsafe input handling, secrets, and permission changes, and leave findings ranked by severity. A copy of pr-review narrowed to security.",
+    "license": "Apache-2.0",
+    "metadata": {
+      "category": "security"
+    }
+  },
+  "relationships": [
+    {
+      "rel_type": "derived_from",
+      "to": "platform/skill/pr-review@1.0.0",
+      "digest": "sha256:8de631b2c0d29a61e2fdaa3ac1b77321e26074c1553af31bdd5c2eba32232618"
+    }
+  ]
+}
