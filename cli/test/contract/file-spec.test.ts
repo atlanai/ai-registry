@@ -166,6 +166,18 @@ describe("the derived_from relationship", () => {
     ).toContain('/registry_url must match pattern "^https://[^\\s]*[^/\\s]$"');
   });
 
+  test("pins a digest on no edge but derived_from", () => {
+    const { registry_url: _url, ...pinned } = edge;
+    expect(check(compiler, "relationship.schema.json", pinned)).toEqual([]);
+    expect(
+      check(compiler, "relationship.schema.json", {
+        rel_type: "depends_on",
+        to: "engineering/skill/pr-review@1.2.0",
+        digest: edge.digest,
+      }),
+    ).toContain("/digest boolean schema is false");
+  });
+
   test("names another root on no edge but derived_from", () => {
     expect(
       check(compiler, "relationship.schema.json", { ...edge, rel_type: "depends_on" }),

@@ -20,11 +20,19 @@
     },
     "digest": {
       "$ref": "common.schema.json#/$defs/digest",
-      "description": "The target version's content digest (file spec section 4.2). Defined for a derived_from edge, where it is required with registry_url. File spec section 3.4.1."
+      "description": "The target version's content digest (file spec section 4.2). Allowed only on a derived_from edge, where it is required with registry_url. File spec section 3.4.1."
     },
     "annotations": { "$ref": "common.schema.json#/$defs/annotations" }
   },
   "required": ["rel_type", "to"],
-  "if": { "required": ["registry_url"] },
-  "then": { "properties": { "rel_type": { "const": "derived_from" } }, "required": ["digest"] }
+  "allOf": [
+    {
+      "if": { "required": ["registry_url"] },
+      "then": { "properties": { "rel_type": { "const": "derived_from" } }, "required": ["digest"] }
+    },
+    {
+      "if": { "properties": { "rel_type": { "const": "derived_from" } }, "required": ["rel_type"] },
+      "else": { "properties": { "digest": false } }
+    }
+  ]
 }

@@ -238,7 +238,7 @@ A `derived_from` edge records the one release a skill or agent version was copie
 | `registry_url` | when the source is in another root | the source root's `registry.json` `url` (section 3.1). Absent means the source is in the root that carries the edge. A writer SHOULD omit it when it equals the carrying root's own `url` |
 | `digest` | when `registry_url` is present | the source version's content digest (section 4.2). MAY be present for a source in the same root |
 
-`registry_url` MUST NOT appear on any other `rel_type`: a reader that predates it ignores the field (rule 4) and would resolve `to` in its own root. A writer that sets `digest` for a source in the same root MUST set it to that version's content digest, and a checker reports a mismatch as an error. The edge is fixed with the version like any other relationship, so it is covered by both digests.
+`registry_url` and `digest` MUST NOT appear on any other `rel_type`: a reader that predates them ignores both (rule 4), so it would resolve `to` in its own root and check no digest. A writer that sets `digest` for a source in the same root MUST set it to that version's content digest, and a checker reports a mismatch as an error. The edge is fixed with the version like any other relationship, so it is covered by both digests.
 
 The edge is informational. A client:
 
