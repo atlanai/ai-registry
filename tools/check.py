@@ -6,7 +6,8 @@ and size, the content digest and catalog digest of every version, that latest
 is the newest active release, that versions.json and index.json agree, and
 that every relationship resolves. A version has at most one derived_from
 edge, to a source of its own kind. One into another root is checked for shape
-only; one into this root is checked against its digest.
+only; one into this root, including one whose registry_url is this root's own
+url, is checked against its digest.
 
     python3 tools/check.py examples/acme-registry
     python3 tools/check.py examples/acme-registry --print-digests
@@ -473,8 +474,10 @@ def check_registry(root: Path, rep: Report, fix: bool, print_digests: bool, part
                     if rel.get("rel_type") != "derived_from":
                         rep.error(f"{label}@{v}: registry_url is allowed only on a derived_from edge")
                     if not DIGEST_RE.match(str(rel.get("digest", ""))):
-                        rep.error(f"{label}@{v}: derived_from {to} in another root needs a sha256 digest")
-                    continue
+                        rep.error(f"{label}@{v}: derived_from {to} names a registry_url, so it needs a sha256 digest")
+                    # A registry_url equal to this root's own url names this root (section 3.4.1).
+                    if rel["registry_url"] != registry.get("url"):
+                        continue
                 pending_refs.append((f"{label}@{v}", to, rel))
             if sources > 1:
                 rep.error(f"{label}@{v}: carries {sources} derived_from edges; a version has at most one source")

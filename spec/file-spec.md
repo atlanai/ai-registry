@@ -235,10 +235,10 @@ A `derived_from` edge records the one release a skill or agent version was copie
 |---|---|---|
 | `rel_type` | yes | `derived_from` |
 | `to` | yes | the source version's fully qualified ref, which always names an exact version |
-| `registry_url` | when the source is in another root | the source root's `registry.json` `url` (section 3.1). Absent means the source is in the root that carries the edge. A writer SHOULD omit it when it equals the carrying root's own `url` |
-| `digest` | when `registry_url` is present | the source version's content digest (section 4.2). MAY be present for a source in the same root |
+| `registry_url` | when the source is in another root | the source root's `registry.json` `url` (section 3.1). Absent means the source is in the root that carries the edge. A value exactly equal, compared as strings, to the carrying root's own `registry.json` `url` also names that root, and the edge is treated as one in the same root |
+| `digest` | when `registry_url` is present, including when it names the carrying root | the source version's content digest (section 4.2). Optional only when `registry_url` is absent |
 
-`registry_url` and `digest` MUST NOT appear on any other `rel_type`: a reader that predates them ignores both (rule 4), so it would resolve `to` in its own root and check no digest. A writer that sets `digest` for a source in the same root MUST set it to that version's content digest, and a checker reports a mismatch as an error. The edge is fixed with the version like any other relationship, so it is covered by both digests.
+`registry_url` and `digest` MUST NOT appear on any other `rel_type`: a reader that predates them ignores both (rule 4), so it would resolve `to` in its own root and check no digest. For an edge in the same root, whether `registry_url` is absent or equals the carrying root's `url`, a `digest` that is present MUST equal the source version's content digest, and a checker reports a mismatch as an error. The edge is fixed with the version like any other relationship, so it is covered by both digests.
 
 The edge is informational. A client:
 

@@ -157,13 +157,25 @@ class DerivedFromTests(unittest.TestCase):
         self.edit_edge(FORK, digest=None)
         result = self.check("--fix")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("in another root needs a sha256 digest", result.stdout)
+        self.assertIn("names a registry_url, so it needs a sha256 digest", result.stdout)
 
     def test_registry_url_only_on_derived_from(self):
         self.edit_edge(FORK, rel_type="depends_on")
         result = self.check("--fix")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("registry_url is allowed only on a derived_from edge", result.stdout)
+
+    def test_own_registry_url_is_the_same_root(self):
+        self.edit_edge(COPY, registry_url="https://registry.globex.example")
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("(0 warning(s))", result.stdout)
+
+    def test_own_registry_url_digest_must_match_the_source(self):
+        self.edit_edge(COPY, registry_url="https://registry.globex.example", digest="sha256:" + "0" * 64)
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("derived_from platform/skill/pr-review@1.0.0 digest", result.stdout)
 
     def test_one_source_per_version(self):
         envelope_path = self.registry / COPY
