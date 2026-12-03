@@ -441,6 +441,9 @@ describe("the file on disk", () => {
     before.close();
 
     const store = await SqliteRunStore.open(path);
+    // Opening leaves it alone, so a daemon with a large history still starts in time.
+    expect(pragma(path, "auto_vacuum")).toBe(0);
+    expect(store.convertToIncremental()).toBe(true);
     expect(store.get("run_kept")).toBeDefined();
     store.close();
     expect(pragma(path, "auto_vacuum")).toBe(2);

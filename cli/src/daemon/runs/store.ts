@@ -293,6 +293,22 @@ export class SqliteRunStore implements RunStore {
     this.#database.close();
   }
 
+  /**
+   * A file made before auto_vacuum took effect never shrinks, however much is pruned; one VACUUM
+   * converts it. Not part of open, so a large file never holds back a daemon that is starting.
+   */
+  convertToIncremental(): boolean {
+    const mode = (this.#database.prepare("PRAGMA auto_vacuum").get() as Row).auto_vacuum;
+    if (mode === 2) return true;
+    try {
+      this.#database.exec("VACUUM;");
+      return true;
+    } catch {
+      // A full disk, say: pruning still bounds the history, and the next start tries again.
+      return false;
+    }
+  }
+
   static async #openAt(path: string): Promise<SqliteRunStore> {
     const onDisk = path !== ":memory:";
     if (onDisk) {
@@ -455,21 +471,6 @@ async function prepare(database: DatabaseSync, path: string, onDisk: boolean): P
     database.exec(
       `BEGIN IMMEDIATE; ${drops} ${RUN_SCHEMA} PRAGMA user_version=${RUN_SCHEMA_VERSION}; COMMIT;`,
     );
-  }
-  if (onDisk) convertToIncremental(database);
-}
-
-/**
- * A file made before auto_vacuum took effect never shrinks, however much is pruned. One VACUUM
- * converts it; one that fails, such as on a full disk, leaves history as it was.
- */
-function convertToIncremental(database: DatabaseSync): void {
-  const mode = (database.prepare("PRAGMA auto_vacuum").get() as Row).auto_vacuum;
-  if (mode === 2) return;
-  try {
-    database.exec("VACUUM;");
-  } catch {
-    // Pruning still bounds the history; only the file's size stays at its largest.
   }
 }
 

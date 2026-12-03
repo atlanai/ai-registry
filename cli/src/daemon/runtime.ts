@@ -53,6 +53,9 @@ const EVENT_PAGE_SIZE = 200;
 
 const HOME_WATCH_MS = 15_000;
 
+/** After the socket answers, so converting a large history never outlasts `daemon start`'s wait. */
+export const CONVERT_AFTER_MS = 5_000;
+
 export class DaemonRuntime {
   readonly #server: RpcServer;
   readonly #runs: SqliteRunStore;
@@ -70,6 +73,7 @@ export class DaemonRuntime {
   readonly #stopped = new Set<() => void>();
   readonly #log: Logger;
   #homeWatch: ReturnType<typeof setInterval> | undefined;
+  #convert: ReturnType<typeof setTimeout> | undefined;
   #closing: Promise<void> | undefined;
   #exitCode = 0;
 
@@ -111,6 +115,11 @@ export class DaemonRuntime {
     this.#minUpdate.start();
     this.#follow.start();
     this.#sweep.start();
+    this.#convert = setTimeout(() => {
+      const converted = this.#runs.convertToIncremental();
+      if (!converted) this.#log.warn("run history could not be made to shrink; trying next start");
+    }, CONVERT_AFTER_MS);
+    this.#convert.unref();
     // A home deleted under it leaves a daemon nobody can reach or stop.
     const home = toolHome();
     this.#homeWatch = setInterval(() => {
@@ -384,6 +393,7 @@ export class DaemonRuntime {
   async #finish(): Promise<void> {
     // Unbind last, or a replacement could abandon the rows this process is still finishing.
     clearInterval(this.#homeWatch);
+    clearTimeout(this.#convert);
     this.#minUpdate.stop();
     this.#follow.stop();
     this.#sweep.stop();
