@@ -4,8 +4,9 @@
 Standard library only. Verifies path grammar and file paths, every file digest
 and size, the content digest and catalog digest of every version, that latest
 is the newest active release, that versions.json and index.json agree, and
-that every relationship resolves. A derived_from edge into another root is
-checked for shape only; one into this root is checked against its digest.
+that every relationship resolves. A version has at most one derived_from
+edge, to a source of its own kind. One into another root is checked for shape
+only; one into this root is checked against its digest.
 
     python3 tools/check.py examples/acme-registry
     python3 tools/check.py examples/acme-registry --print-digests
@@ -457,11 +458,17 @@ def check_registry(root: Path, rep: Report, fix: bool, print_digests: bool, part
             if "catalog_digest" in entry and entry["catalog_digest"] != catdig:
                 rep.error(f"{label}@{v}: versions.json catalog_digest != computed {catdig}")
 
+            sources = 0
             for rel in env.get("relationships", []) or []:
                 to = rel.get("to", "")
                 if not REF_RE.match(to):
                     rep.error(f"{label}@{v}: relationship target {to!r} is not a valid ref")
                     continue
+                if rel.get("rel_type") == "derived_from":
+                    sources += 1
+                    # The ref names the source's kind, so this holds for a source in another root too.
+                    if to.split("/")[1] != kind:
+                        rep.error(f"{label}@{v}: derived_from {to} is not a {kind}")
                 if "registry_url" in rel:
                     if rel.get("rel_type") != "derived_from":
                         rep.error(f"{label}@{v}: registry_url is allowed only on a derived_from edge")
@@ -469,6 +476,8 @@ def check_registry(root: Path, rep: Report, fix: bool, print_digests: bool, part
                         rep.error(f"{label}@{v}: derived_from {to} in another root needs a sha256 digest")
                     continue
                 pending_refs.append((f"{label}@{v}", to, rel))
+            if sources > 1:
+                rep.error(f"{label}@{v}: carries {sources} derived_from edges; a version has at most one source")
 
         for child in name_dir.iterdir():
             if child.is_dir() and child.name not in listed:

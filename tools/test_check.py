@@ -165,6 +165,26 @@ class DerivedFromTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("registry_url is allowed only on a derived_from edge", result.stdout)
 
+    def test_one_source_per_version(self):
+        envelope_path = self.registry / COPY
+        envelope = json.loads(envelope_path.read_text(encoding="utf-8"))
+        envelope["relationships"].append({
+            "rel_type": "derived_from",
+            "to": "engineering/skill/pr-review@1.2.0",
+            "registry_url": "https://registry.acme.example",
+            "digest": "sha256:9cf62f496323323fae1dd9a27181de692a9dcfd8d2151d52bd1c3d36bfec6834",
+        })
+        envelope_path.write_text(json.dumps(envelope), encoding="utf-8")
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("carries 2 derived_from edges", result.stdout)
+
+    def test_source_is_of_the_same_kind(self):
+        self.edit_edge(FORK, to="engineering/agent/reviewer@0.3.0")
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("derived_from engineering/agent/reviewer@0.3.0 is not a skill", result.stdout)
+
     def test_release_without_derived_from_still_validates(self):
         envelope_path = self.registry / COPY
         envelope = json.loads(envelope_path.read_text(encoding="utf-8"))

@@ -229,7 +229,7 @@ apply to it.
 
 #### 3.4.1 Derivation
 
-A `derived_from` edge records the one release a skill or agent version was copied or adapted from. The kind manifests declare it from `skill` to `skill` and from `agent` to `agent`, with cardinality `one`.
+A `derived_from` edge records the one release a skill or agent version was copied or adapted from. The kind manifests declare it from `skill` to `skill` and from `agent` to `agent`, with cardinality `one`. A version MUST NOT carry more than one `derived_from` edge, and its source MUST be of the same kind.
 
 | Field | Required | Meaning |
 |---|---|---|
