@@ -240,6 +240,8 @@ A `derived_from` edge records the one release a skill or agent version was copie
 
 `registry_url` and `digest` MUST NOT appear on any other `rel_type`: a reader that predates them ignores both (rule 4), so it would resolve `to` in its own root and check no digest. For an edge in the same root, whether `registry_url` is absent or equals the carrying root's `url`, a `digest` that is present MUST equal the source version's content digest, and a checker reports a mismatch as an error. The edge is fixed with the version like any other relationship, so it is covered by both digests.
 
+Each version states its own lineage. A version still based on the same source SHOULD carry the same `derived_from` edge; a version rebased on a newer source release names that release and its digest.
+
 The edge is informational. A client:
 
 - MUST treat a version without a `derived_from` edge as of unknown lineage, not as an original and not as an error. Releases published before this edge existed stay valid unchanged.
