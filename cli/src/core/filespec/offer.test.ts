@@ -109,6 +109,28 @@ describe("offerFrom", () => {
     expect(input.relationships).toEqual([edge]);
   });
 
+  test("sends a derived_from edge's registry_url and digest, and only when it has them", async () => {
+    const skill = await lint();
+    const target = { name: "lint", kind: "skill" as const, version: "1.0.0" };
+    const across = {
+      rel_type: "derived_from",
+      to: "engineering/skill/pr-review@1.2.0",
+      registry_url: "https://registry.acme.example",
+      digest: "sha256:9cf62f496323323fae1dd9a27181de692a9dcfd8d2151d52bd1c3d36bfec6834",
+    };
+    const within = { rel_type: "derived_from", to: "eng/skill/style@1.2.0" };
+    const forked = await offerFrom(skill, { ...target, relationships: [across] });
+    const copied = await offerFrom(skill, { ...target, relationships: [within] });
+    expect(forked.input.relationships).toEqual([across]);
+    expect(copied.input.relationships).toEqual([within]);
+    // Both fields are part of the version, so the content id covers them.
+    const bare = await offerFrom(skill, {
+      ...target,
+      relationships: [{ rel_type: across.rel_type, to: across.to }],
+    });
+    expect(forked.input.contentId).not.toBe(bare.input.contentId);
+  });
+
   test("refuses an edge the relationship schema does not allow, before reading a file", async () => {
     const target = { name: "lint", kind: "skill" as const, version: "1.0.0" };
     const refused = (relationships: PublishRelationship[]) =>

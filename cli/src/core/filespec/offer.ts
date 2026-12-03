@@ -102,6 +102,9 @@ function edgesOf(target: OfferTarget): PublishRelationship[] {
     return {
       rel_type: edge.rel_type,
       to: edge.to,
+      // A derived_from edge into another root names it and pins its source (file spec 3.4.1).
+      ...(edge.registry_url === undefined ? {} : { registry_url: edge.registry_url }),
+      ...(edge.digest === undefined ? {} : { digest: edge.digest }),
     };
   });
 }

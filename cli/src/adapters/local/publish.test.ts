@@ -252,4 +252,26 @@ describe("the envelope a publish writes", () => {
     expect((await envelope("1.0.0")).relationships).toEqual([edge]);
     expect((await envelope("1.0.1")).relationships).toEqual([moved]);
   });
+
+  test("writes a derived_from edge as sent, with or without a registry_url and digest", async () => {
+    const across = {
+      rel_type: "derived_from",
+      to: "engineering/skill/pr-review@1.2.0",
+      registry_url: "https://registry.acme.example",
+      digest: "sha256:9cf62f496323323fae1dd9a27181de692a9dcfd8d2151d52bd1c3d36bfec6834",
+    };
+    const within = { rel_type: "derived_from", to: "house/skill/style@1.2.0" };
+    await writeOffer(
+      root,
+      [offer({ relationships: [across] }), offer({ name: "style", relationships: [within] })],
+      "2026-01-02T00:00:00Z",
+      alone,
+    );
+    const envelope = (name: string) =>
+      readFile(join(root, `artifacts/house/skill/${name}/1.0.0/artifact.json`), "utf8").then(
+        (text) => JSON.parse(text) as { relationships?: unknown },
+      );
+    expect((await envelope("lint")).relationships).toEqual([across]);
+    expect((await envelope("style")).relationships).toEqual([within]);
+  });
 });
