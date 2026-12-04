@@ -5,7 +5,7 @@ import { type Artifact, buildEnvelope, type SourceHandle } from "#adapter/index.
 import { test } from "#test/kit/fixtures.ts";
 import { materialize } from "./materialize.ts";
 
-const marks = vi.hoisted(() => ({ failNext: false }));
+const marks = vi.hoisted(() => ({ failNext: false, code: "ENOENT" }));
 
 // The sweep taking the staged copy between the check and the mark: the mark fails once.
 vi.mock("node:fs/promises", async (actual) => {
@@ -15,7 +15,7 @@ vi.mock("node:fs/promises", async (actual) => {
     lutimes: vi.fn(async (...args: Parameters<typeof real.lutimes>) => {
       if (marks.failNext) {
         marks.failNext = false;
-        throw Object.assign(new Error("gone"), { code: "ENOENT" });
+        throw Object.assign(new Error("mark failed"), { code: marks.code });
       }
       return real.lutimes(...args);
     }),
@@ -55,6 +55,11 @@ test("fetches a staged copy again when it cannot be marked used", async ({ tmp }
   await materialize("test", source, skill, { into });
   expect(fetched).toEqual(["SKILL.md"]);
   marks.failNext = true;
+  await materialize("test", source, skill, { into });
+  expect(fetched).toEqual(["SKILL.md", "SKILL.md"]);
+  // A copy it may not mark, another user's or a read-only one, is still verified and read.
+  marks.failNext = true;
+  marks.code = "EROFS";
   await materialize("test", source, skill, { into });
   expect(fetched).toEqual(["SKILL.md", "SKILL.md"]);
 });

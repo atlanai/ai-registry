@@ -92,9 +92,10 @@ export async function snapshot(
 /** The folder's mtime is when a run last read it, which is what pruning and sweeping go by. */
 async function used(root: string): Promise<boolean> {
   const now = new Date();
+  // Only a missing copy is a miss; another user's or a read-only one is still there to read.
   return lutimes(root, now, now).then(
     () => true,
-    () => false,
+    (error: NodeJS.ErrnoException) => error.code !== "ENOENT" && error.code !== "ENOTDIR",
   );
 }
 

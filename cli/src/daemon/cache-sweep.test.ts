@@ -71,12 +71,18 @@ test("starts its clock at the first check, even one an install defers", async ({
   await expect(stat(digest)).rejects.toThrow();
 });
 
-test("holds a clock from a clock that ran ahead to now", async ({ home: _, tmp }) => {
+test("never moves its clock back, so a clock that ran ahead only delays sweeps", async ({
+  home: _,
+  tmp,
+}) => {
   await mkdir(stateDir(), { recursive: true });
   const now = Date.now();
-  await writeFile(join(stateDir(), CACHE_CLOCK_FILE), String(now + 365 * DAY_MS));
+  const ahead = String(now + 10 * DAY_MS);
+  await writeFile(join(stateDir(), CACHE_CLOCK_FILE), ahead);
   const sweep = new CacheSweep(nullLogger(), () => false, tmp);
   await oldDigest();
   expect(await sweep.sweep(now)).toEqual({ staging: 0, snapshots: 0 });
-  expect(await sweep.sweep(now + 31 * DAY_MS)).toEqual({ staging: 1, snapshots: 0 });
+  expect(await sweep.sweep(now + 31 * DAY_MS)).toEqual({ staging: 0, snapshots: 0 });
+  expect(await readFile(join(stateDir(), CACHE_CLOCK_FILE), "utf8")).toBe(ahead);
+  expect(await sweep.sweep(now + 41 * DAY_MS)).toEqual({ staging: 1, snapshots: 0 });
 });

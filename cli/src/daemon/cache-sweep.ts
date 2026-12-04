@@ -86,8 +86,8 @@ export class CacheSweep {
 async function clockStart(now: number): Promise<number> {
   const path = join(stateDir(), CACHE_CLOCK_FILE);
   const since = Number.parseInt(await readFile(path, "utf8").catch(() => ""), 10);
-  if (Number.isFinite(since) && since <= now) return since;
-  // None yet, or one written while the system clock ran ahead, which is started again from now.
+  // Never moved back: one written while the system clock ran ahead holds sweeps back until then.
+  if (Number.isFinite(since)) return Math.min(since, now);
   await mkdir(stateDir(), { recursive: true, mode: PRIVATE_DIR });
   const temporary = `${path}.${process.pid}.tmp`;
   await writeFile(temporary, String(now), { mode: PRIVATE_FILE });

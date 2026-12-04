@@ -211,9 +211,10 @@ export async function materialize(
 /** The mtime is when a run last used a cached copy, which the daemon's cache sweep goes by. */
 async function touch(dir: string): Promise<boolean> {
   const now = new Date();
+  // Only a missing copy is a miss; another user's or a read-only one is still there to verify.
   return lutimes(dir, now, now).then(
     () => true,
-    () => false,
+    (error: NodeJS.ErrnoException) => error.code !== "ENOENT" && error.code !== "ENOTDIR",
   );
 }
 
