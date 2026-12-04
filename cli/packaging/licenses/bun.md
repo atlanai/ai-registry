@@ -1,4 +1,4 @@
-<!-- Verbatim from https://github.com/oven-sh/bun/blob/38afee6c84fcf48c0edb2466aa4b27d287a59c30/LICENSE.md -->
+<!-- Verbatim from https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/LICENSE.md -->
 Bun itself is MIT-licensed.
 
 ## JavaScriptCore
