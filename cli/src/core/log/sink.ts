@@ -1,5 +1,4 @@
 import {
-  appendFileSync,
   closeSync,
   copyFileSync,
   fstatSync,
@@ -205,17 +204,23 @@ export function trimCapture(path: string, maxBytes = DEFAULT_MAX_BYTES): void {
 }
 
 function carryTail(from: string, to: string): void {
-  const copied = statSync(to).size;
-  const grown = statSync(from).size - copied;
-  if (grown <= 0) return;
-  const tail = Buffer.alloc(grown);
+  // Both sizes and the read come from the open files, so nothing is judged by a stale path check.
   const source = openSync(from, "r");
   try {
-    readSync(source, tail, 0, grown, copied);
+    const copy = openSync(to, "a");
+    try {
+      const copied = fstatSync(copy).size;
+      const grown = fstatSync(source).size - copied;
+      if (grown <= 0) return;
+      const tail = Buffer.alloc(grown);
+      const read = readSync(source, tail, 0, grown, copied);
+      writeSync(copy, tail, 0, read);
+    } finally {
+      closeSync(copy);
+    }
   } finally {
     closeSync(source);
   }
-  appendFileSync(to, tail);
 }
 
 export const DAEMON_LOG_FILE = "daemon.log";
