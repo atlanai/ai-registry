@@ -21,7 +21,7 @@ aireg keeps three logs in `~/.aireg/logs/`:
 | `aireg.log` | `--cli` | Only when a command runs with `--log-level`, or with `AIREG_LOG_LEVEL` set. |
 | `daemon-stderr.log` | `--stderr` | The daemon's own error output. |
 
-Without one of these options, `logs` reads `daemon.log` and `aireg.log`. Those two are rotated at 5 MiB, and aireg keeps four older copies. When the daemon starts and `daemon-stderr.log` is past 5 MiB, the daemon copies it to `daemon-stderr.log.1` and empties it, whether a command or [autostart](daemon.md#aireg-daemon-autostart) started it.
+Without one of these options, `logs` reads `daemon.log` and `aireg.log`. Those two are rotated at 5 MiB, and aireg keeps four older copies. When `daemon-stderr.log` is past 5 MiB, the daemon copies it to `daemon-stderr.log.1` and empties it, when it starts and every 15 seconds while it runs, whether a command or [autostart](daemon.md#aireg-daemon-autostart) started it.
 
 ## Options
 

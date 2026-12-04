@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, lutimes, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import type { CliCode } from "#adapter/codes.ts";
 import { CONCURRENCY, limiter, weighted } from "#adapter/concurrency.ts";
@@ -22,13 +22,12 @@ import { plural } from "#adapter/text.ts";
 import { AiregError, ErrorCode } from "#core/errors.ts";
 import { exists } from "#core/fs/tree.ts";
 import { KIND_SPECS } from "#core/kinds.ts";
+import { STAGING_PREFIX } from "#core/product.ts";
 
 const fetching = limiter(CONCURRENCY);
 
 /** A fetch arrives whole, so bytes in flight are bounded too, not only the file count. */
 const holding = weighted(128 * 1024 * 1024);
-
-const STAGING_PREFIX = ".staging-";
 
 type Code = Extract<CliCode, "DIGEST_MISMATCH" | "SPEC_INVALID" | "NOT_FOUND">;
 
@@ -147,7 +146,8 @@ export async function materialize(
   // Whatever sits in the cache is used only once it checks out; anything else is fetched again.
   const reusable = async (dir: string, files: readonly FileRef[], envelope: Envelope) => {
     await guard(dir);
-    if (!(await exists(dir))) return false;
+    // Marked before it is checked, and a mark that fails is a miss: the sweep may have taken it.
+    if (!(await exists(dir)) || !(await touch(dir))) return false;
     try {
       await verifyAt(dir, files, envelope, fail);
       return true;
@@ -199,12 +199,23 @@ export async function materialize(
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== "ENOTEMPTY" && code !== "EEXIST") throw error;
     }
+    await touch(final);
     return landed(final, contentId, envelope, dropped);
   } finally {
     await guard(staging);
     // A leftover staging folder costs only disk; the result or its error stands either way.
     await rm(staging, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/** The mtime is when a run last used a cached copy, which the daemon's cache sweep goes by. */
+async function touch(dir: string): Promise<boolean> {
+  const now = new Date();
+  // Only a missing copy is a miss; another user's or a read-only one is still there to verify.
+  return lutimes(dir, now, now).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => error.code !== "ENOENT" && error.code !== "ENOTDIR",
+  );
 }
 
 function contentAt(artifact: Artifact, root: string): string {

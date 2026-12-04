@@ -127,7 +127,11 @@ export function roots(scope: Scope, cwd: string, env: NodeJS.ProcessEnv = proces
 function journalPath(dir: string, env: NodeJS.ProcessEnv): string {
   const scope = join(canonical(dirname(dir)), basename(dir));
   const key = shortHash(scope);
-  return join(toolHome(env), "journals", `${key}.json`);
+  return join(journalsDir(env), `${key}.json`);
+}
+
+export function journalsDir(env: NodeJS.ProcessEnv = process.env): string {
+  return join(toolHome(env), "journals");
 }
 
 /** Positional, not declared: the user scope's folder, else a project. */
@@ -138,6 +142,11 @@ export function scopeFor(root: string, env: NodeJS.ProcessEnv = process.env): Sc
 /** One clone per repository so fetches are incremental. Deleting it only costs a refetch. */
 export function cacheDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(toolHome(env), "cache");
+}
+
+/** Each adapter's own folder in the cache, named by its id. */
+export function adapterCacheDir(id: string, env: NodeJS.ProcessEnv = process.env): string {
+  return join(cacheDir(env), id);
 }
 
 /** Dot-prefixed so it cannot collide with a registry alias, which `sanitizeName` never dots. */
@@ -206,7 +215,12 @@ export function stagingPath(
 ): string {
   const hex = digestHex(content ?? "");
   // Lockfiles come from repositories: anything but a real digest is hashed, never used as a path.
-  return join(stagingDir(env), "sha256", isSha256Hex(hex) ? hex : sha256Hex(content ?? ""));
+  return join(stagedDigestsDir(env), isSha256Hex(hex) ? hex : sha256Hex(content ?? ""));
+}
+
+/** Holds a folder per content digest, and the fetches in progress beside them. */
+export function stagedDigestsDir(env: NodeJS.ProcessEnv = process.env): string {
+  return join(stagingDir(env), "sha256");
 }
 
 export function scopeName(scope: Scope): string {

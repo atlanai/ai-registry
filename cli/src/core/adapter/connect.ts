@@ -1,4 +1,4 @@
-import { extname, join } from "node:path";
+import { extname } from "node:path";
 import { artifactDir } from "#adapter/filespec/names.ts";
 import {
   AdapterError,
@@ -27,7 +27,7 @@ import { engineFromUnknown } from "#core/engines.ts";
 import { bindAdapter } from "#core/hook/bind.ts";
 import { aKind, KIND_SPECS } from "#core/kinds.ts";
 import { withLease } from "#core/lease/lease.ts";
-import { cacheDir, ensureHome } from "#core/store/paths.ts";
+import { adapterCacheDir, ensureHome } from "#core/store/paths.ts";
 import { type SourceConfig, sourceKey } from "./identity.ts";
 import { adapterFor, limitsFor } from "./load.ts";
 
@@ -50,7 +50,7 @@ export function hostServices(id: string): Pick<SourceContext, "limits" | "cacheD
     limits: limitsFor(id),
     cacheDir: () => {
       ensureHome();
-      return join(cacheDir(), id);
+      return adapterCacheDir(id);
     },
     exclusive: (key, run) => withLease({ scope: "user", lock: key }, { wait: true }, run),
   };

@@ -5,6 +5,7 @@ import { parseSource, type pastedRepository } from "./url.ts";
 
 export { ID } from "./errors.ts";
 export { stopGit } from "./exec.ts";
+export { sweepSnapshots } from "./snapshot.ts";
 export { parseSource, pastedRepository, splitRepository } from "./url.ts";
 
 type PastedLink = ReturnType<typeof pastedRepository>;
