@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, lutimes, mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { sanitizeName, sha256 } from "#adapter/index.ts";
 import { clone, headCommit } from "./clone.ts";
 import { fail } from "./errors.ts";
@@ -115,7 +116,7 @@ async function pruneOlder(repository: string, current: string): Promise<void> {
       }),
   );
   const older = dated.sort((left, right) => right.at - left.at).slice(KEPT_PER_REPOSITORY - 1);
-  for (const { path } of older) await rm(path, { recursive: true, force: true }).catch(() => {});
+  for (const { path } of older) await discard(path);
 }
 
 /** A host and a slug, which GitLab subgroups nest; nothing aireg writes sits deeper. */
@@ -136,8 +137,14 @@ export interface SweepCutoffs {
  * Removes checkouts under `root` no run has read since `unused`, and clone staging folders a dead
  * process left; returns how many it removed. Best effort: it never throws.
  */
-export async function sweepSnapshots(root: string, cutoffs: SweepCutoffs): Promise<number> {
-  return (await sweepStages(cutoffs.abandoned)) + (await sweepCheckouts(root, cutoffs.unused, 0));
+export async function sweepSnapshots(
+  root: string,
+  cutoffs: SweepCutoffs,
+  stages: string = tmpdir(),
+): Promise<number> {
+  return (
+    (await sweepStages(stages, cutoffs.abandoned)) + (await sweepCheckouts(root, cutoffs.unused, 0))
+  );
 }
 
 async function sweepCheckouts(dir: string, cutoff: number, depth: number): Promise<number> {
@@ -147,22 +154,27 @@ async function sweepCheckouts(dir: string, cutoff: number, depth: number): Promi
     // A Dirent never follows a link, so a linked folder is neither entered nor removed.
     if (!entry.isDirectory() || (depth === 0 && entry.name === HISTORY_DIR)) continue;
     const path = join(dir, entry.name);
+    // What a removal a crash interrupted left behind.
+    if (entry.name.startsWith(DISCARD_PREFIX)) {
+      removed += await removeCounted(path);
+      continue;
+    }
     if (!SHA.test(entry.name) || !existsSync(join(path, ".git"))) {
       if (depth < MAX_DEPTH) removed += await sweepCheckouts(path, cutoff, depth + 1);
       continue;
     }
     if (IN_USE.has(path) || !(await touchedBefore(path, cutoff))) continue;
-    removed += await removeCounted(path);
+    removed += await discard(path, cutoff);
   }
   return removed;
 }
 
-async function sweepStages(cutoff: number): Promise<number> {
-  const entries = await readdir(tmpdir(), { withFileTypes: true }).catch(() => []);
+async function sweepStages(root: string, cutoff: number): Promise<number> {
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
   let removed = 0;
   for (const entry of entries) {
     if (!entry.isDirectory() || !entry.name.startsWith(STAGE_PREFIX)) continue;
-    const path = join(tmpdir(), entry.name);
+    const path = join(root, entry.name);
     if (await touchedBefore(path, cutoff, true)) removed += await removeCounted(path);
   }
   return removed;
@@ -173,6 +185,34 @@ async function touchedBefore(path: string, cutoff: number, own = false): Promise
   const found = await stat(path).catch(() => undefined);
   if (found === undefined || found.mtimeMs >= cutoff) return false;
   return !own || process.getuid === undefined || found.uid === process.getuid();
+}
+
+/** A checkout being removed, renamed so no run reads it as a cached commit. */
+const DISCARD_PREFIX = ".discard-";
+
+/**
+ * Renames a checkout aside before removing it, so an interrupted removal never leaves a partial
+ * checkout under its commit's name. Given `cutoff`, one a run touched since its check is put back.
+ */
+async function discard(path: string, cutoff?: number): Promise<number> {
+  const aside = join(dirname(path), `${DISCARD_PREFIX}${basename(path)}-${randomUUID()}`);
+  if (
+    !(await rename(path, aside).then(
+      () => true,
+      () => false,
+    ))
+  )
+    return 0;
+  if (cutoff !== undefined && !(await touchedBefore(aside, cutoff))) {
+    if (
+      await rename(aside, path).then(
+        () => true,
+        () => false,
+      )
+    )
+      return 0;
+  }
+  return removeCounted(aside);
 }
 
 async function removeCounted(path: string): Promise<number> {

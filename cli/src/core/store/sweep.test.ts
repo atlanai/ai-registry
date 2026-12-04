@@ -44,3 +44,13 @@ test("holds the sweep while an install may be applying, not for a crashed one", 
   await aged(journal, 2);
   expect(await installing(at, env)).toBe(false);
 });
+
+test("clears a copy whose removal was cut short, as an abandoned fetch", async ({ tmp }) => {
+  const env = { ...process.env, AIREG_HOME: join(tmp, "aireg") };
+  const dir = stagedDigestsDir(env);
+  const leftover = join(dir, ".staging-discard-x");
+  await mkdir(join(leftover, "skills"), { recursive: true });
+  await aged(leftover, 40);
+  expect(await sweepStaging(cutoffs(Date.now()), env)).toBe(1);
+  expect(await readdir(dir)).toEqual([]);
+});

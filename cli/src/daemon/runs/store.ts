@@ -301,13 +301,13 @@ export class SqliteRunStore implements RunStore {
    * converts it. Not part of open, so a large file never holds back a daemon that is starting.
    */
   convertToIncremental(): boolean {
-    const mode = (this.#database.prepare("PRAGMA auto_vacuum").get() as Row).auto_vacuum;
-    if (mode === 2) return true;
     try {
-      this.#database.exec("VACUUM;");
+      const mode = (this.#database.prepare("PRAGMA auto_vacuum").get() as Row).auto_vacuum;
+      if (mode === 2) return true;
+      this.#withoutWaiting(() => this.#database.exec("VACUUM;"));
       return true;
     } catch {
-      // A full disk, say: pruning still bounds the history, and the next start tries again.
+      // A full disk or a writer elsewhere: pruning still bounds the history; the next start retries.
       return false;
     }
   }
@@ -427,8 +427,9 @@ export class SqliteRunStore implements RunStore {
             RUN_EVENTS_PER_ACCOUNT,
           ]
         : ["job_id = ?", run.jobId, RUN_HISTORY_PER_JOB, RUN_EVENTS_PER_JOB];
+    // Never a run still going, one-off runs can overlap, nor the one finishing.
     this.#prepare(
-      `DELETE FROM runs WHERE ${scope} AND id NOT IN (
+      `DELETE FROM runs WHERE ${scope} AND NOT (${ACTIVE}) AND id != ? AND id NOT IN (
            SELECT id FROM (
              SELECT id,
                ROW_NUMBER() OVER newest AS place,
@@ -437,7 +438,7 @@ export class SqliteRunStore implements RunStore {
              WINDOW newest AS (ORDER BY requested_at_ms DESC, id DESC)
            ) WHERE place = 1 OR (place <= ? AND events <= ?)
          )`,
-    ).run(key, key, cap, budget);
+    ).run(key, run.id, key, cap, budget);
     this.#reclaim();
   }
 
@@ -455,17 +456,24 @@ export class SqliteRunStore implements RunStore {
    */
   #checkpoint(mode: "PASSIVE" | "TRUNCATE"): void {
     try {
-      if (mode === "TRUNCATE") this.#database.exec("PRAGMA busy_timeout=0;");
-      this.#prepare(`PRAGMA wal_checkpoint(${mode})`).get();
+      const run = () => this.#prepare(`PRAGMA wal_checkpoint(${mode})`).get();
+      if (mode === "TRUNCATE") this.#withoutWaiting(run);
+      else run();
     } catch {
       // The next run's checkpoint tries again.
+    }
+  }
+
+  /** On the daemon's one thread, so another connection's lock makes it fail at once, not stall. */
+  #withoutWaiting(work: () => unknown): void {
+    this.#database.exec("PRAGMA busy_timeout=0;");
+    try {
+      work();
     } finally {
-      if (mode === "TRUNCATE") {
-        try {
-          this.#database.exec(`PRAGMA busy_timeout=${BUSY_TIMEOUT_MS};`);
-        } catch {
-          // A connection that cannot take a pragma fails its next statement anyway.
-        }
+      try {
+        this.#database.exec(`PRAGMA busy_timeout=${BUSY_TIMEOUT_MS};`);
+      } catch {
+        // A connection that cannot take a pragma fails its next statement anyway.
       }
     }
   }

@@ -1,5 +1,6 @@
-import { readdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { readdir, rename, rm, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { isSha256Hex } from "#core/fs/hash.ts";
 import { isMissing } from "#core/fs/path.ts";
 import { STAGING_PREFIX } from "#core/product.ts";
@@ -38,17 +39,42 @@ export async function sweepStaging(
     else if (entry.name.startsWith(STAGING_PREFIX)) cutoff = at.abandoned;
     const path = join(dir, entry.name);
     if (cutoff === undefined || !(await touchedBefore(path, cutoff))) continue;
-    await rm(path, { recursive: true, force: true }).then(
-      () => (removed += 1),
-      () => {},
-    );
+    removed += await discard(path, cutoff);
   }
   return removed;
 }
 
 /**
- * Whether an install may be applying now: its journal is written before it stages and removed once
- * its lock is. An older journal is a crashed run, whose recovery only removes what it names.
+ * Renames a copy aside before removing it, so a removal cut short leaves a fetch folder the next
+ * sweep clears, never a partial copy under its digest. One a run touched since is put back.
+ */
+async function discard(path: string, cutoff: number): Promise<number> {
+  const aside = join(dirname(path), `${STAGING_PREFIX}discard-${randomUUID()}`);
+  if (
+    !(await rename(path, aside).then(
+      () => true,
+      () => false,
+    ))
+  )
+    return 0;
+  if (
+    !(await touchedBefore(aside, cutoff)) &&
+    (await rename(aside, path).then(
+      () => true,
+      () => false,
+    ))
+  )
+    return 0;
+  return rm(aside, { recursive: true, force: true }).then(
+    () => 1,
+    () => 0,
+  );
+}
+
+/**
+ * Whether an install may be applying now: its journal is written as it applies and removed once its
+ * lock is. An older journal is a crashed run, whose recovery only removes what it names. A fetch
+ * during planning writes none; the touch on reuse and the check after renaming cover that.
  */
 export async function installing(
   at: Cutoffs,

@@ -73,13 +73,26 @@ test("sweeps checkouts no run read in a month, and nothing else", async ({ tmp }
   for (const dir of [old, notCheckout, history]) await aged(dir, 40);
 
   const now = Date.now();
-  const removed = await sweepSnapshots(cache, {
-    unused: now - 30 * DAY_MS,
-    abandoned: now - DAY_MS,
-  });
+  const removed = await sweepSnapshots(
+    cache,
+    { unused: now - 30 * DAY_MS, abandoned: now - DAY_MS },
+    join(tmp, "stages"),
+  );
 
-  expect(removed).toBeGreaterThanOrEqual(1);
+  expect(removed).toBe(1);
   expect(await readdir(dirname(old))).toEqual([]);
   for (const dir of [fresh, notCheckout, history])
     expect((await stat(dir)).isDirectory()).toBe(true);
+});
+
+test("clears what a removal cut short left, under a name no run reads as a commit", async ({
+  tmp,
+}) => {
+  const cache = join(tmp, "cache");
+  const leftover = join(cache, "github.com", "acme", "gone", `.discard-${"a".repeat(40)}-x`);
+  await mkdir(join(leftover, "artifacts"), { recursive: true });
+  const now = Date.now();
+  const cutoffs = { unused: now - 30 * DAY_MS, abandoned: now - DAY_MS };
+  expect(await sweepSnapshots(cache, cutoffs, join(tmp, "stages"))).toBe(1);
+  expect(await readdir(dirname(leftover))).toEqual([]);
 });

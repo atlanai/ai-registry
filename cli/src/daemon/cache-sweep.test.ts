@@ -17,24 +17,28 @@ async function oldDigest(): Promise<string> {
   return dir;
 }
 
-test("sweeps once a day, never while the daemon is running a job", async ({ home: _ }) => {
+test("sweeps once a day, never while the daemon is running a job", async ({ home: _, tmp }) => {
   let busy = true;
-  const sweep = new CacheSweep(nullLogger(), () => busy);
+  const sweep = new CacheSweep(nullLogger(), () => busy, tmp);
   const digest = await oldDigest();
   expect(await sweep.sweep()).toBeUndefined();
   expect((await stat(digest)).isDirectory()).toBe(true);
 
   busy = false;
-  expect(await sweep.sweep()).toEqual({ staging: 1, snapshots: 0 });
+  const now = Date.now();
+  // The first sweep starts the clock: a copy last marked before it is not yet judged unused.
+  expect(await sweep.sweep(now)).toEqual({ staging: 0, snapshots: 0 });
+  expect((await stat(digest)).isDirectory()).toBe(true);
+  expect(await sweep.sweep(now + DAY_MS / 2)).toBeUndefined();
+  expect(await sweep.sweep(now + 31 * DAY_MS)).toEqual({ staging: 1, snapshots: 0 });
   await oldDigest();
-  expect(await sweep.sweep()).toBeUndefined();
-  expect(await sweep.sweep(Date.now() + DAY_MS + 1)).toEqual({ staging: 1, snapshots: 0 });
+  expect(await sweep.sweep(now + 32 * DAY_MS)).toEqual({ staging: 1, snapshots: 0 });
 });
 
-test("starts on a timer that a closing daemon stops", async ({ home: _ }) => {
+test("starts on a timer that a closing daemon stops", async ({ home: _, tmp }) => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   try {
-    const sweep = new CacheSweep(nullLogger(), () => false);
+    const sweep = new CacheSweep(nullLogger(), () => false, tmp);
     const swept = vi.spyOn(sweep, "sweep").mockResolvedValue(undefined);
     sweep.start();
     vi.advanceTimersByTime(60_000);

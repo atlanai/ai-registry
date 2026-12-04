@@ -266,6 +266,39 @@ describe("SQLite run store", () => {
     expect(store.get("run_old")).toBeUndefined();
   });
 
+  test("never prunes a one-off run still going, nor the one finishing", async () => {
+    const store = await SqliteRunStore.open(":memory:");
+    onTestFinished(() => store.close());
+    const perRun = Math.ceil(RUN_EVENTS_PER_ACCOUNT * 0.9);
+    const begin = (id: string, at: number) => {
+      store.create({
+        id,
+        accountId: "acc_1",
+        configRevision: 1,
+        mode: "sync",
+        trigger: "manual",
+        requestedAtMs: at,
+        deadlineAtMs: 60_000,
+      });
+      store.start(id, "pulling", at);
+      for (let item = 0; item < perRun; item += 1) {
+        store.progress(id, "pull", {
+          occurredAtMs: at,
+          eventType: RunEventType.ItemSettled,
+          step: "pull",
+          artifact: `a${item}`,
+          outcome: "unchanged",
+        });
+      }
+    };
+    begin("run_older", 1_000);
+    begin("run_newer", 2_000);
+    store.finish("run_newer", { state: "succeeded", finishedAtMs: 2_100 });
+    expect(store.get("run_older")?.state).toBe("running");
+    store.finish("run_older", { state: "succeeded", finishedAtMs: 2_200 });
+    expect(store.get("run_older")?.state).toBe("succeeded");
+  });
+
   test("forgets a job's run history once it is no longer live", async () => {
     const store = await SqliteRunStore.open(":memory:");
     onTestFinished(() => store.close());
@@ -458,10 +491,16 @@ describe("the file on disk", () => {
     const path = join(tmp, "aireg.db");
     const store = await SqliteRunStore.open(path);
     try {
-      for (let run = 0; run < 3; run += 1) fill(store, `run_${run}`, 1_000 + run, 50, "job_1");
+      // A prune that drops a large run writes one large transaction, past the log's limit.
+      fill(store, "run_large", 1_000, 30_000, "job_1");
+      fill(store, "run_next", 1_001, 1, "job_1");
+      expect(store.get("run_large")).toBeUndefined();
+      expect((await stat(`${path}-wal`)).size).toBeGreaterThan(WAL_SIZE_LIMIT);
+      // journal_size_limit trims it back at the next write, with no TRUNCATE checkpoint.
+      fill(store, "run_small", 1_002, 1, "job_2");
       expect((await stat(`${path}-wal`)).size).toBeLessThanOrEqual(WAL_SIZE_LIMIT);
       fill(store, "run_gone", 2_000, 50, "job_gone");
-      store.forgetJobs(new Set(["job_1"]));
+      store.forgetJobs(new Set(["job_1", "job_2"]));
       expect((await stat(`${path}-wal`)).size).toBe(0);
     } finally {
       store.close();
@@ -522,6 +561,35 @@ describe("the file on disk", () => {
     try {
       await vi.waitFor(() => expect(existsSync(locked)).toBe(true), { timeout: 5_000 });
       expect(() => fill(store, "run_after", 2_000, 1, "job_1")).not.toThrow();
+    } finally {
+      holder.kill();
+      store.close();
+    }
+  });
+
+  test("converts a file without waiting on another process's write lock", async ({ tmp }) => {
+    const path = join(tmp, "aireg.db");
+    const old = new DatabaseSync(path);
+    old.exec(`PRAGMA journal_mode=WAL; ${RUN_SCHEMA} PRAGMA user_version=${RUN_SCHEMA_VERSION};`);
+    old.close();
+    const store = await SqliteRunStore.open(path);
+    const locked = join(tmp, "locked");
+    const holder = spawn(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+       const db = new DatabaseSync(process.argv[1]);
+       db.exec("BEGIN IMMEDIATE");
+       require("node:fs").writeFileSync(process.argv[2], "");
+       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+       db.exec("COMMIT");`,
+      path,
+      locked,
+    ]);
+    try {
+      await vi.waitFor(() => expect(existsSync(locked)).toBe(true), { timeout: 5_000 });
+      const started = performance.now();
+      expect(store.convertToIncremental()).toBe(false);
+      expect(performance.now() - started).toBeLessThan(1_000);
     } finally {
       holder.kill();
       store.close();
