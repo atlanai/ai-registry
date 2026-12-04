@@ -38,6 +38,9 @@ import {
 } from "./store-schema.ts";
 
 type Row = Record<string, unknown>;
+
+/** How long a statement waits on another connection's lock before it fails. */
+const BUSY_TIMEOUT_MS = 5000;
 const SQLITE_BUILTIN = ["node", "sqlite"].join(":");
 
 const RUN_COLUMNS = `
@@ -142,7 +145,7 @@ export class SqliteRunStore implements RunStore {
     }
     if (stale.length > 0) {
       this.#reclaim();
-      this.#checkpoint();
+      this.#checkpoint("TRUNCATE");
     }
     return stale.length;
   }
@@ -176,7 +179,7 @@ export class SqliteRunStore implements RunStore {
       this.#prune(record);
       return record;
     });
-    this.#checkpoint();
+    this.#checkpoint("PASSIVE");
     return finished;
   }
 
@@ -321,7 +324,7 @@ export class SqliteRunStore implements RunStore {
       allowExtension: false,
       enableDoubleQuotedStringLiterals: false,
       enableForeignKeyConstraints: true,
-      timeout: 5000,
+      timeout: BUSY_TIMEOUT_MS,
     });
     try {
       await prepare(database, path, onDisk);
@@ -444,11 +447,27 @@ export class SqliteRunStore implements RunStore {
   }
 
   /**
-   * Empties the log a prune wrote, which otherwise keeps its size until the next write. Outside
-   * any transaction; busy under a reader, it returns a status and the next prune tries again.
+   * Copies the log back into the file after the transaction commits. PASSIVE never waits on a
+   * reader, so a finishing run never stalls, and journal_size_limit trims the log at its next
+   * reset. TRUNCATE empties it at once, after the rare large delete, but it calls the busy
+   * handler, so it runs with no timeout: under a reader it returns busy instead of waiting.
+   * Only disk is at stake, so a failure here never fails the run that just finished.
    */
-  #checkpoint(): void {
-    this.#prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
+  #checkpoint(mode: "PASSIVE" | "TRUNCATE"): void {
+    try {
+      if (mode === "TRUNCATE") this.#database.exec("PRAGMA busy_timeout=0;");
+      this.#prepare(`PRAGMA wal_checkpoint(${mode})`).get();
+    } catch {
+      // The next run's checkpoint tries again.
+    } finally {
+      if (mode === "TRUNCATE") {
+        try {
+          this.#database.exec(`PRAGMA busy_timeout=${BUSY_TIMEOUT_MS};`);
+        } catch {
+          // A connection that cannot take a pragma fails its next statement anyway.
+        }
+      }
+    }
   }
 }
 

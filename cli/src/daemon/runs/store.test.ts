@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,6 +15,7 @@ import {
   RUN_SCHEMA,
   RUN_SCHEMA_VERSION,
   RUN_TABLES,
+  WAL_SIZE_LIMIT,
 } from "./store-schema.ts";
 
 // The real budget takes 75,000 writes to cross; pruning is the same at any size.
@@ -449,16 +452,98 @@ describe("the file on disk", () => {
     expect(pragma(path, "auto_vacuum")).toBe(2);
   });
 
-  test("empties its write-ahead log after a prune, not at the next write", async ({ tmp }) => {
+  test("keeps its write-ahead log bounded, and empties it after forgetting a job", async ({
+    tmp,
+  }) => {
     const path = join(tmp, "aireg.db");
     const store = await SqliteRunStore.open(path);
     try {
       for (let run = 0; run < 3; run += 1) fill(store, `run_${run}`, 1_000 + run, 50, "job_1");
-      expect((await stat(`${path}-wal`)).size).toBe(0);
+      expect((await stat(`${path}-wal`)).size).toBeLessThanOrEqual(WAL_SIZE_LIMIT);
       fill(store, "run_gone", 2_000, 50, "job_gone");
       store.forgetJobs(new Set(["job_1"]));
       expect((await stat(`${path}-wal`)).size).toBe(0);
     } finally {
+      store.close();
+    }
+  });
+
+  /** A second connection inside a read transaction, as the console holds while it reads. */
+  function reading(path: string): DatabaseSync {
+    const reader = new DatabaseSync(path);
+    reader.exec("BEGIN");
+    reader.prepare("SELECT COUNT(*) FROM runs").get();
+    return reader;
+  }
+
+  test("finishes a run without waiting on a reader of the file", async ({ tmp }) => {
+    const path = join(tmp, "aireg.db");
+    const store = await SqliteRunStore.open(path);
+    fill(store, "run_first", 1_000, 50, "job_1");
+    const reader = reading(path);
+    try {
+      const started = performance.now();
+      fill(store, "run_next", 2_000, 50, "job_1");
+      expect(performance.now() - started).toBeLessThan(2_000);
+      expect(store.get("run_next")?.state).toBe("succeeded");
+    } finally {
+      reader.close();
+      store.close();
+    }
+  });
+
+  test("forgets a job without waiting on a reader, and still waits on locks after", async ({
+    tmp,
+  }) => {
+    const path = join(tmp, "aireg.db");
+    const store = await SqliteRunStore.open(path);
+    fill(store, "run_gone", 1_000, 50, "job_gone");
+    const reader = reading(path);
+    try {
+      const started = performance.now();
+      expect(store.forgetJobs(new Set())).toBe(1);
+      expect(performance.now() - started).toBeLessThan(2_000);
+    } finally {
+      reader.close();
+    }
+    // The busy timeout is back: a write waits out another process's short lock.
+    const locked = join(tmp, "locked");
+    const holder = spawn(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+       const db = new DatabaseSync(process.argv[1]);
+       db.exec("BEGIN IMMEDIATE");
+       require("node:fs").writeFileSync(process.argv[2], "");
+       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+       db.exec("COMMIT");`,
+      path,
+      locked,
+    ]);
+    try {
+      await vi.waitFor(() => expect(existsSync(locked)).toBe(true), { timeout: 5_000 });
+      expect(() => fill(store, "run_after", 2_000, 1, "job_1")).not.toThrow();
+    } finally {
+      holder.kill();
+      store.close();
+    }
+  });
+
+  test("records a finished run as finished even when its checkpoint fails", async ({ tmp }) => {
+    const path = join(tmp, "aireg.db");
+    const store = await SqliteRunStore.open(path);
+    const prepare = DatabaseSync.prototype.prepare;
+    const spy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      if (sql.includes("wal_checkpoint")) throw new Error("disk I/O error");
+      return prepare.call(this, sql);
+    });
+    try {
+      expect(() => fill(store, "run_1", 1_000, 5, "job_1")).not.toThrow();
+      expect(store.get("run_1")?.state).toBe("succeeded");
+    } finally {
+      spy.mockRestore();
       store.close();
     }
   });

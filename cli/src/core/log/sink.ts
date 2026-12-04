@@ -1,9 +1,11 @@
 import {
+  appendFileSync,
   closeSync,
   copyFileSync,
   fstatSync,
   mkdirSync,
   openSync,
+  readSync,
   renameSync,
   rmdirSync,
   rmSync,
@@ -193,10 +195,27 @@ export function trimCapture(path: string, maxBytes = DEFAULT_MAX_BYTES): void {
   try {
     if ((statSync(path, { throwIfNoEntry: false })?.size ?? 0) <= maxBytes) return;
     copyFileSync(path, `${path}.1`);
+    // What was appended during the copy goes along too, so only a write in the instant before
+    // the truncate can be lost, not one landing at any point while a large file copies.
+    carryTail(path, `${path}.1`);
     truncateSync(path, 0);
   } catch {
     // A capture that cannot be trimmed must not keep the daemon from starting.
   }
+}
+
+function carryTail(from: string, to: string): void {
+  const copied = statSync(to).size;
+  const grown = statSync(from).size - copied;
+  if (grown <= 0) return;
+  const tail = Buffer.alloc(grown);
+  const source = openSync(from, "r");
+  try {
+    readSync(source, tail, 0, grown, copied);
+  } finally {
+    closeSync(source);
+  }
+  appendFileSync(to, tail);
 }
 
 export const DAEMON_LOG_FILE = "daemon.log";
