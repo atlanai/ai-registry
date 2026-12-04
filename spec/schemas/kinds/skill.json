@@ -72,6 +72,14 @@
       ],
       "cardinality": "one",
       "direction": "outbound"
+    },
+    {
+      "rel_type": "derived_from",
+      "to_kinds": [
+        "skill"
+      ],
+      "cardinality": "one",
+      "direction": "outbound"
     }
   ],
   "x-registry-files": {

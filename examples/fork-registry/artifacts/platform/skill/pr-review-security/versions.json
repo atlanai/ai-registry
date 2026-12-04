@@ -1,0 +1,15 @@
+{
+  "namespace": "platform",
+  "kind": "skill",
+  "name": "pr-review-security",
+  "latest": "1.0.0",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "digest": "sha256:7cc4f8259e73b0f23a51cff0ca9743e7201499e922aaebd53f46a2fbf7416218",
+      "published_at": "2026-12-01T13:41:29.469Z",
+      "status": "active",
+      "yanked": false
+    }
+  ]
+}

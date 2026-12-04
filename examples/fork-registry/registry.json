@@ -1,0 +1,14 @@
+{
+  "kind": "registry",
+  "format_version": 1,
+  "name": "globex",
+  "slug": "globex",
+  "url": "https://registry.globex.example",
+  "description": "Worked example of a second root whose skills are derived from releases in acme-registry and in itself.",
+  "capabilities": [
+    "files"
+  ],
+  "auth": {
+    "type": "none"
+  }
+}

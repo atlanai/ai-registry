@@ -18,7 +18,7 @@ A **root** is the place relative paths resolve from. Every path in this document
 
 An HTTPS root is an origin plus an optional path prefix, written without a trailing slash. The prefix is opaque: a client MUST NOT parse it, split it, or infer anything from it. `https://registry.example.com`, `https://registry.example.com/acme`, and `https://acme-registry.example.com` are all roots.
 
-A root is single-tenant by construction. A host that serves several organizations serves several roots, each a complete registry, and nothing in this document spans two roots. How a client that reads several roots stores them locally is the CLI's concern, [`cli/storage-spec.md`](../cli/storage-spec.md).
+A root is single-tenant by construction. A host that serves several organizations serves several roots, each a complete registry, and nothing in this document spans two roots, except that a `derived_from` edge may name its source's root (section 3.4.1). How a client that reads several roots stores them locally is the CLI's concern, [`cli/storage-spec.md`](../cli/storage-spec.md).
 
 ## 2. Layout
 
@@ -178,7 +178,7 @@ The envelope: a fixed header, an open `spec` the kind owns, the files the versio
 | `metadata.uid` | no | an identifier a hosted registry MAY mint. A client MUST NOT require it; the ref is the identity |
 | `files[]` | yes | at least one file descriptor; see 3.5 and 4.1. Schema: [`schemas/file-descriptor.schema.json`](schemas/file-descriptor.schema.json) |
 | `spec` | yes | the kind's own document, unchanged. Opaque to a reader by rule 4; validated against the kind manifest at publish |
-| `relationships[]` | no | outbound edges `{rel_type, to, annotations?}`, where `to` is a fully qualified ref. Part of the version, like labels. Schema: [`schemas/relationship.schema.json`](schemas/relationship.schema.json) |
+| `relationships[]` | no | outbound edges `{rel_type, to, registry_url?, digest?, annotations?}`, where `to` is a fully qualified ref. `registry_url` and `digest` are defined for `derived_from` only (section 3.4.1). Part of the version, like labels. Schema: [`schemas/relationship.schema.json`](schemas/relationship.schema.json) |
 
 Writers MUST NOT invent header fields. Extension data belongs in `spec`, `labels`, or `annotations`.
 
@@ -226,6 +226,27 @@ when it validates `spec`, and refuses the version when the file fails. YAML is r
 with the core schema: a mapping key MUST NOT repeat, and `<<` is an ordinary key, not a merge. The
 file is hashed as bytes and never copied into the envelope, so section 4.2's integer rule does not
 apply to it.
+
+#### 3.4.1 Derivation
+
+A `derived_from` edge records the one release a skill or agent version was copied or adapted from. The kind manifests declare it from `skill` to `skill` and from `agent` to `agent`, with cardinality `one`. A version MUST NOT carry more than one `derived_from` edge, and its source MUST be of the same kind.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `rel_type` | yes | `derived_from` |
+| `to` | yes | the source version's fully qualified ref, which always names an exact version |
+| `registry_url` | when the source is in another root | the source root's `registry.json` `url` (section 3.1). Absent means the source is in the root that carries the edge. A value exactly equal, compared as strings, to the carrying root's own `registry.json` `url` also names that root, and the edge is treated as one in the same root |
+| `digest` | when `registry_url` is present, including when it names the carrying root | the source version's content digest (section 4.2). Optional only when `registry_url` is absent |
+
+`registry_url` and `digest` MUST NOT appear on any other `rel_type`: a reader that predates them ignores both (rule 4), so it would resolve `to` in its own root and check no digest. For an edge in the same root, whether `registry_url` is absent or equals the carrying root's `url`, a `digest` that is present MUST equal the source version's content digest, and a checker reports a mismatch as an error. The edge is fixed with the version like any other relationship, so it is covered by both digests.
+
+Each version states its own lineage. A version still based on the same source SHOULD carry the same `derived_from` edge; a version rebased on a newer source release names that release and its digest.
+
+The edge is informational. A client:
+
+- MUST treat a version without a `derived_from` edge as of unknown lineage, not as an original and not as an error. Releases published before this edge existed stay valid unchanged.
+- MUST NOT let a `derived_from` edge change resolution, installation, `latest`, or status. The source's status, yank, or block does not carry over to a version derived from it.
+- MUST NOT fetch the source root as part of installing. A client that resolves the edge, for example to report lineage, reads the source root through section 6 and section 11, and reports a source that is missing, unreadable, or whose content digest differs from `digest` rather than failing.
 
 ### 3.5 Native files
 
@@ -279,7 +300,7 @@ with `status` and `yanked` from the version's `versions.json` entry, `labels` an
 | resolve a ref | `artifacts/<ns>/<kind>/<name>/versions.json` | pick `latest` or the requested version; take its `digest` |
 | get the entry | `artifacts/<ns>/<kind>/<name>/<version>/artifact.json` | verify its content digest equals the one from `versions.json` |
 | get the bytes | each `files[]` descriptor: the relative URL under the version directory, or `blob_url` | verify digest and size |
-| follow an edge | `relationships[]` in the envelope | resolve each `to` ref the same way |
+| follow an edge | `relationships[]` in the envelope | resolve each `to` ref the same way, in the root `registry_url` names when an edge carries one (section 3.4.1) |
 | know which kinds exist | `registry.json` → `kinds[]` → each `manifest_url` | validate `spec` if you are a writer; readers treat `spec` as opaque |
 
 Two round trips resolve a ref to bytes: the versions document, then the entry and the files it names.
@@ -340,8 +361,8 @@ These rules bound what a client fetches, sends, and writes.
 - **Schemes.** A client reads a root, a `blob_url`, a `manifest_url`, and a `files[].urls` entry over `https`, or from the local file system. It MUST NOT use plain `http` except to a loopback host (`localhost`, `127.0.0.0/8`, `::1`), and MUST refuse any other scheme.
 - **Relative references.** A relative `files[].urls` entry resolves against the version directory and MUST stay inside it. A relative `blob_url` or `manifest_url` resolves against the root and MUST stay inside it. A client refuses a reference with a `..` segment, and on a file system one that reaches outside through a symbolic link.
 - **Redirects.** A client follows a redirect only to the same origin or to an `https` URL, never from `https` to `http`, and follows a bounded number of them.
-- **Credentials.** A client MUST send a stored credential only to the origin, meaning scheme, host and port, it was issued for, whatever location a project's files name. A token the person supplies through the environment for a registry name MUST go only to the registry of that name the client's effective configuration declares. A client MUST NOT send either after a redirect to another origin, or to a blob or file URL on another host.
-- **Private addresses.** A client SHOULD NOT follow a redirect, an absolute `blob_url`, or an absolute `files[].urls` entry from a public host to a loopback, private, or link-local address.
+- **Credentials.** A client MUST send a stored credential only to the origin, meaning scheme, host and port, it was issued for, whatever location a project's files name. A token the person supplies through the environment for a registry name MUST go only to the registry of that name the client's effective configuration declares. A client MUST NOT send either after a redirect to another origin, to a blob or file URL on another host, or to the root a `derived_from` edge's `registry_url` names on another origin.
+- **Private addresses.** A client SHOULD NOT follow a redirect, an absolute `blob_url`, an absolute `files[].urls` entry, or a `derived_from` edge's `registry_url` from a public host to a loopback, private, or link-local address.
 - **Sizes and time.** A client MUST stop reading a file once it has received more bytes than the descriptor's `size`, and MUST verify the size and the digest before it uses the file. It SHOULD cap the size of each JSON document it parses, and give up on a request that takes too long rather than wait indefinitely.
 - **Paths.** A client writes a file only at a path section 2.3 allows, inside the folder it installs into, and MUST NOT follow a symbolic link it finds there.
 - **Cycles.** `depends_on` edges can form a cycle. A client resolves each ref once, so a cycle ends where it began.

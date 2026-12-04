@@ -4,7 +4,10 @@
 Standard library only. Verifies path grammar and file paths, every file digest
 and size, the content digest and catalog digest of every version, that latest
 is the newest active release, that versions.json and index.json agree, and
-that every relationship resolves.
+that every relationship resolves. A version has at most one derived_from
+edge, to a source of its own kind. One into another root is checked for shape
+only; one into this root, including one whose registry_url is this root's own
+url, is checked against its digest.
 
     python3 tools/check.py examples/acme-registry
     python3 tools/check.py examples/acme-registry --print-digests
@@ -308,8 +311,9 @@ def check_registry(root: Path, rep: Report, fix: bool, print_digests: bool, part
             index_entries[key] = e
 
     known_versions: set[str] = set()
+    content_digests: dict[str, str] = {}
     seen_keys: set[tuple[str, str, str]] = set()
-    pending_refs: list[tuple[str, str]] = []
+    pending_refs: list[tuple[str, str, dict]] = []
 
     for stray in sorted(root.glob("*/*/*/versions.json")):
         rep.error(f"{stray.relative_to(root)}: namespaces must live under artifacts/ in format 1")
@@ -444,6 +448,7 @@ def check_registry(root: Path, rep: Report, fix: bool, print_digests: bool, part
             if meta.get("digest") not in (None, cdig):
                 rep.error(f"{label}@{v}: metadata.digest {meta.get('digest')} != computed {cdig}")
 
+            content_digests[f"{label}@{v}"] = cdig
             catdig = catalog_digest(cdig, entry.get("status"), bool(entry.get("yanked")), env)
             if print_digests:
                 print(f"{label}@{v}\n  digest          {cdig}\n  catalog_digest  {catdig}")
@@ -454,12 +459,28 @@ def check_registry(root: Path, rep: Report, fix: bool, print_digests: bool, part
             if "catalog_digest" in entry and entry["catalog_digest"] != catdig:
                 rep.error(f"{label}@{v}: versions.json catalog_digest != computed {catdig}")
 
+            sources = 0
             for rel in env.get("relationships", []) or []:
                 to = rel.get("to", "")
                 if not REF_RE.match(to):
                     rep.error(f"{label}@{v}: relationship target {to!r} is not a valid ref")
-                else:
-                    pending_refs.append((f"{label}@{v}", to))
+                    continue
+                if rel.get("rel_type") == "derived_from":
+                    sources += 1
+                    # The ref names the source's kind, so this holds for a source in another root too.
+                    if to.split("/")[1] != kind:
+                        rep.error(f"{label}@{v}: derived_from {to} is not a {kind}")
+                if "registry_url" in rel:
+                    if rel.get("rel_type") != "derived_from":
+                        rep.error(f"{label}@{v}: registry_url is allowed only on a derived_from edge")
+                    if not DIGEST_RE.match(str(rel.get("digest", ""))):
+                        rep.error(f"{label}@{v}: derived_from {to} names a registry_url, so it needs a sha256 digest")
+                    # A registry_url equal to this root's own url names this root (section 3.4.1).
+                    if rel["registry_url"] != registry.get("url"):
+                        continue
+                pending_refs.append((f"{label}@{v}", to, rel))
+            if sources > 1:
+                rep.error(f"{label}@{v}: carries {sources} derived_from edges; a version has at most one source")
 
         for child in name_dir.iterdir():
             if child.is_dir() and child.name not in listed:
@@ -503,9 +524,12 @@ def check_registry(root: Path, rep: Report, fix: bool, print_digests: bool, part
     for key in set(index_entries) - seen_keys:
         rep.error(f"index.json: entry {'/'.join(map(str, key))} has no versions.json")
 
-    for src, to in pending_refs:
+    for src, to, rel in pending_refs:
         if to not in known_versions:
             rep.warn(f"{src}: relationship target {to} is not in this registry (external?)")
+        elif rel.get("rel_type") == "derived_from" and "digest" in rel and to in content_digests:
+            if rel["digest"] != content_digests[to]:
+                rep.error(f"{src}: derived_from {to} digest {rel['digest']} != its content digest {content_digests[to]}")
 
     if fix and index is not None:
         index["entries"].sort(key=lambda e: (e["namespace"], e["kind"], e["name"]))

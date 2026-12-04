@@ -111,3 +111,76 @@ describe("the mcp_server kind", () => {
     );
   });
 });
+
+describe("the derived_from relationship", () => {
+  const compiler = ajv();
+  const EXAMPLES = join(import.meta.dirname, "../../../examples");
+  const envelope = (path: string): Record<string, unknown> =>
+    JSON.parse(readFileSync(join(EXAMPLES, path, "artifact.json"), "utf8")) as Record<
+      string,
+      unknown
+    >;
+  const FORK = "fork-registry/artifacts/platform/skill/pr-review/1.0.0";
+  const COPY = "fork-registry/artifacts/platform/skill/pr-review-security/1.0.0";
+  const UPSTREAM = "acme-registry/artifacts/engineering/skill/pr-review/1.2.0";
+  const both = (document: unknown): string[] => [
+    ...check(compiler, "artifact.schema.json", document),
+    ...check(compiler, "artifact-known-kinds.schema.json", document),
+  ];
+  const edge = {
+    rel_type: "derived_from",
+    to: "engineering/skill/pr-review@1.2.0",
+    registry_url: "https://registry.acme.example",
+    digest: `sha256:${"a".repeat(64)}`,
+  };
+
+  test("accepts the cross-registry fork and the same-registry copy", () => {
+    expect(both(envelope(FORK))).toEqual([]);
+    expect(both(envelope(COPY))).toEqual([]);
+  });
+
+  test("keeps a release without derived_from valid, its lineage unknown", () => {
+    const upstream = envelope(UPSTREAM);
+    expect(upstream.relationships).not.toContainEqual(
+      expect.objectContaining({ rel_type: "derived_from" }),
+    );
+    expect(both(upstream)).toEqual([]);
+    const { relationships: _dropped, ...copy } = envelope(COPY);
+    expect(both(copy)).toEqual([]);
+  });
+
+  test("names another root only with the source's content digest", () => {
+    const { digest: _digest, ...undigested } = edge;
+    expect(check(compiler, "relationship.schema.json", edge)).toEqual([]);
+    expect(check(compiler, "relationship.schema.json", undigested)).toContain(
+      "/ must have required property 'digest'",
+    );
+    expect(
+      check(compiler, "relationship.schema.json", { ...edge, digest: "sha256:ABC" }),
+    ).toContain('/digest must match pattern "^sha256:[a-f0-9]{64}$"');
+    expect(
+      check(compiler, "relationship.schema.json", {
+        ...edge,
+        registry_url: "https://registry.acme.example/",
+      }),
+    ).toContain('/registry_url must match pattern "^https://[^\\s]*[^/\\s]$"');
+  });
+
+  test("pins a digest on no edge but derived_from", () => {
+    const { registry_url: _url, ...pinned } = edge;
+    expect(check(compiler, "relationship.schema.json", pinned)).toEqual([]);
+    expect(
+      check(compiler, "relationship.schema.json", {
+        rel_type: "depends_on",
+        to: "engineering/skill/pr-review@1.2.0",
+        digest: edge.digest,
+      }),
+    ).toContain("/digest boolean schema is false");
+  });
+
+  test("names another root on no edge but derived_from", () => {
+    expect(
+      check(compiler, "relationship.schema.json", { ...edge, rel_type: "depends_on" }),
+    ).toContain("/rel_type must be equal to constant");
+  });
+});

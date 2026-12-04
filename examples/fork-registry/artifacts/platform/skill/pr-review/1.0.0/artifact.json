@@ -1,0 +1,38 @@
+{
+  "apiVersion": "aireg.sh/v1",
+  "kind": "skill",
+  "metadata": {
+    "name": "pr-review",
+    "namespace": "platform",
+    "version": "1.0.0",
+    "description": "Review a pull request for correctness, clarity, test coverage, and unsafe input handling, and leave findings ranked by severity. Adapted from acme's pr-review 1.2.0.",
+    "digest": "sha256:8de631b2c0d29a61e2fdaa3ac1b77321e26074c1553af31bdd5c2eba32232618"
+  },
+  "files": [
+    {
+      "path": "SKILL.md",
+      "digest": "sha256:e4d996f30bf6a98511226c1afec99d05ad893470d8597c3fed99c79ad7e41091",
+      "size": 710,
+      "media_type": "text/markdown",
+      "urls": [
+        "SKILL.md"
+      ]
+    }
+  ],
+  "spec": {
+    "name": "pr-review",
+    "description": "Review a pull request for correctness, clarity, test coverage, and unsafe input handling, and leave findings ranked by severity. Adapted from acme's pr-review 1.2.0.",
+    "license": "Apache-2.0",
+    "metadata": {
+      "category": "engineering"
+    }
+  },
+  "relationships": [
+    {
+      "rel_type": "derived_from",
+      "to": "engineering/skill/pr-review@1.2.0",
+      "registry_url": "https://registry.acme.example",
+      "digest": "sha256:9cf62f496323323fae1dd9a27181de692a9dcfd8d2151d52bd1c3d36bfec6834"
+    }
+  ]
+}

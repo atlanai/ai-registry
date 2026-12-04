@@ -139,6 +139,7 @@ jobs:
       - run: pnpm run build
       - run: node dist/main.mjs registry validate ../examples/acme-registry
       - run: node dist/main.mjs registry validate ../examples/aireg
+      - run: node dist/main.mjs registry validate ../examples/fork-registry
       - run: pnpm run check:package
 
       - name: Test with coverage
@@ -433,6 +434,7 @@ jobs:
       - run: python3 -m pip install --require-hashes -r tools/requirements.txt
       - run: python3 tools/check.py examples/acme-registry
       - run: python3 tools/check.py examples/aireg
+      - run: python3 tools/check.py examples/fork-registry
       - run: python3 -I -m unittest discover -s tools -p test_check.py
       # Fails rather than skipping the instance tier if jsonschema is missing.
       - run: python3 tools/check_schemas.py --require-jsonschema

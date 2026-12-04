@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise check.py --fix on a copy of the acme example registry."""
+"""Exercise check.py on copies of the example registries."""
 
 import json
 from pathlib import Path
@@ -97,6 +97,118 @@ class CheckFixTests(unittest.TestCase):
         result = self.check()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("kinds/vendor/mcp/2025-12-11/server.schema.json: is a symlink", result.stdout)
+
+
+FORK = Path("artifacts", "platform", "skill", "pr-review", "1.0.0", "artifact.json")
+COPY = Path("artifacts", "platform", "skill", "pr-review-security", "1.0.0", "artifact.json")
+
+
+class DerivedFromTests(unittest.TestCase):
+    """derived_from edges in examples/fork-registry, file spec section 3.4.1."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.registry = Path(temporary.name).resolve() / "registry"
+        shutil.copytree(ROOT / "examples" / "fork-registry", self.registry)
+
+    def check(self, *args):
+        return subprocess.run(
+            [sys.executable, "-I", str(CHECK), str(self.registry), *args],
+            text=True, capture_output=True,
+        )
+
+    def edit_edge(self, path, **changes):
+        """Change the first relationship of an envelope; None removes a field."""
+        envelope_path = self.registry / path
+        envelope = json.loads(envelope_path.read_text(encoding="utf-8"))
+        edge = envelope["relationships"][0]
+        for key, value in changes.items():
+            if value is None:
+                edge.pop(key, None)
+            else:
+                edge[key] = value
+        envelope_path.write_text(json.dumps(envelope), encoding="utf-8")
+
+    def test_fork_registry_passes_without_warnings(self):
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("(0 warning(s))", result.stdout)
+
+    def test_cross_registry_edge_pins_the_upstream_release(self):
+        edge = json.loads((self.registry / FORK).read_text(encoding="utf-8"))["relationships"][0]
+        acme = ROOT / "examples" / "acme-registry"
+        self.assertEqual(json.loads((acme / "registry.json").read_text(encoding="utf-8"))["url"],
+                         edge["registry_url"])
+        namespace, kind, rest = edge["to"].split("/")
+        name, version = rest.split("@")
+        versions = json.loads((acme / "artifacts" / namespace / kind / name / "versions.json")
+                              .read_text(encoding="utf-8"))
+        row = next(row for row in versions["versions"] if row["version"] == version)
+        self.assertEqual(row["digest"], edge["digest"])
+
+    def test_same_registry_digest_must_match_the_source(self):
+        self.edit_edge(COPY, digest="sha256:" + "0" * 64)
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("derived_from platform/skill/pr-review@1.0.0 digest", result.stdout)
+
+    def test_cross_registry_edge_needs_a_digest(self):
+        self.edit_edge(FORK, digest=None)
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("names a registry_url, so it needs a sha256 digest", result.stdout)
+
+    def test_registry_url_only_on_derived_from(self):
+        self.edit_edge(FORK, rel_type="depends_on")
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("registry_url is allowed only on a derived_from edge", result.stdout)
+
+    def test_own_registry_url_is_the_same_root(self):
+        self.edit_edge(COPY, registry_url="https://registry.globex.example")
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("(0 warning(s))", result.stdout)
+
+    def test_own_registry_url_digest_must_match_the_source(self):
+        self.edit_edge(COPY, registry_url="https://registry.globex.example", digest="sha256:" + "0" * 64)
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("derived_from platform/skill/pr-review@1.0.0 digest", result.stdout)
+
+    def test_one_source_per_version(self):
+        envelope_path = self.registry / COPY
+        envelope = json.loads(envelope_path.read_text(encoding="utf-8"))
+        envelope["relationships"].append({
+            "rel_type": "derived_from",
+            "to": "engineering/skill/pr-review@1.2.0",
+            "registry_url": "https://registry.acme.example",
+            "digest": "sha256:9cf62f496323323fae1dd9a27181de692a9dcfd8d2151d52bd1c3d36bfec6834",
+        })
+        envelope_path.write_text(json.dumps(envelope), encoding="utf-8")
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("carries 2 derived_from edges", result.stdout)
+
+    def test_source_is_of_the_same_kind(self):
+        self.edit_edge(FORK, to="engineering/agent/reviewer@0.3.0")
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("derived_from engineering/agent/reviewer@0.3.0 is not a skill", result.stdout)
+
+    def test_release_without_derived_from_still_validates(self):
+        envelope_path = self.registry / COPY
+        envelope = json.loads(envelope_path.read_text(encoding="utf-8"))
+        del envelope["relationships"]
+        envelope_path.write_text(json.dumps(envelope), encoding="utf-8")
+        result = self.check("--fix")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        acme = subprocess.run(
+            [sys.executable, "-I", str(CHECK), str(ROOT / "examples" / "acme-registry")],
+            text=True, capture_output=True,
+        )
+        self.assertEqual(acme.returncode, 0, acme.stdout + acme.stderr)
 
 
 if __name__ == "__main__":

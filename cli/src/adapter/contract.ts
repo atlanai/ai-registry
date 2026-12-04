@@ -228,6 +228,10 @@ export interface PublishRelationship {
   rel_type: string;
   /** As `<namespace>/<kind>/<name>@<version>`. */
   to: string;
+  /** The `registry.json` `url` of the root `to` is in, when not this one; only on `derived_from`. */
+  registry_url?: string | undefined;
+  /** The content digest of the version `to` names, as `sha256:<hex>`; only on `derived_from`. */
+  digest?: string | undefined;
 }
 
 export interface PublishInput {
