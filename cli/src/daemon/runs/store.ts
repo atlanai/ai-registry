@@ -304,7 +304,7 @@ export class SqliteRunStore implements RunStore {
     try {
       const mode = (this.#database.prepare("PRAGMA auto_vacuum").get() as Row).auto_vacuum;
       if (mode === 2) return true;
-      this.#withoutWaiting(() => this.#database.exec("VACUUM;"));
+      this.#withoutWaiting(() => this.#database.exec("PRAGMA auto_vacuum=INCREMENTAL; VACUUM;"));
       return true;
     } catch {
       // A full disk or a writer elsewhere: pruning still bounds the history; the next start retries.
@@ -480,8 +480,10 @@ export class SqliteRunStore implements RunStore {
 }
 
 async function prepare(database: DatabaseSync, path: string, onDisk: boolean): Promise<void> {
-  // Before WAL: switching the journal writes the header, after which a new file ignores it.
-  database.exec("PRAGMA auto_vacuum=INCREMENTAL;");
+  // A new file only, and before WAL, whose switch writes the header. On an existing file the
+  // pragma takes the write lock; convertToIncremental sets it there, with its VACUUM.
+  const pages = Number((database.prepare("PRAGMA page_count").get() as Row).page_count);
+  if (pages === 0) database.exec("PRAGMA auto_vacuum=INCREMENTAL;");
   // NORMAL under WAL never corrupts; a power cut may lose the newest events, fine for history.
   database.exec(
     `PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA trusted_schema=OFF;

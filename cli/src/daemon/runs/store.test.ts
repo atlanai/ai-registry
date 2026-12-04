@@ -596,6 +596,35 @@ describe("the file on disk", () => {
     }
   });
 
+  test("opens without waiting on another process's write lock", async ({ tmp }) => {
+    const path = join(tmp, "aireg.db");
+    const seeded = await SqliteRunStore.open(path);
+    fill(seeded, "run_1", 1_000, 1, "job_1");
+    seeded.close();
+    const locked = join(tmp, "locked");
+    const holder = spawn(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+       const db = new DatabaseSync(process.argv[1]);
+       db.exec("BEGIN IMMEDIATE");
+       require("node:fs").writeFileSync(process.argv[2], "");
+       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4000);
+       db.exec("COMMIT");`,
+      path,
+      locked,
+    ]);
+    try {
+      await vi.waitFor(() => expect(existsSync(locked)).toBe(true), { timeout: 5_000 });
+      const started = performance.now();
+      const store = await SqliteRunStore.open(path);
+      expect(store.get("run_1")?.state).toBe("succeeded");
+      store.close();
+      expect(performance.now() - started).toBeLessThan(1_500);
+    } finally {
+      holder.kill();
+    }
+  });
+
   test("records a finished run as finished even when its checkpoint fails", async ({ tmp }) => {
     const path = join(tmp, "aireg.db");
     const store = await SqliteRunStore.open(path);
