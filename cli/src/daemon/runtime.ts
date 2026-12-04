@@ -11,6 +11,7 @@ import { AiregError, ErrorCode } from "#core/errors.ts";
 import { nullLogger } from "#core/log/logger.ts";
 import type { Logger } from "#core/log/model.ts";
 import { installCrashHandlers, openDaemonLog } from "#core/log/open.ts";
+import { DAEMON_STDERR_FILE, logPath, trimCapture } from "#core/log/sink.ts";
 import { NAME } from "#core/product.ts";
 import {
   ACTIVE_RUN_STATES,
@@ -25,6 +26,7 @@ import { MAX_PAGE_SIZE } from "#core/run/store.ts";
 import { scopeName, toolHome, userScopeDir } from "#core/store/paths.ts";
 import { refreshAutostart, supervised } from "#daemon/autostart/index.ts";
 import { RESTART_EXIT_CODE } from "#daemon/autostart/model.ts";
+import { CacheSweep } from "#daemon/cache-sweep.ts";
 import { loginAccount, logoutAccount, removeAccount } from "#daemon/handlers/account.ts";
 import { resolveConflict, startResolution } from "#daemon/handlers/conflict.ts";
 import { createJob, patchSettings } from "#daemon/handlers/job.ts";
@@ -51,6 +53,9 @@ const EVENT_PAGE_SIZE = 200;
 
 const HOME_WATCH_MS = 15_000;
 
+/** After the socket answers, so converting a large history never outlasts `daemon start`'s wait. */
+export const CONVERT_AFTER_MS = 5_000;
+
 export class DaemonRuntime {
   readonly #server: RpcServer;
   readonly #runs: SqliteRunStore;
@@ -62,11 +67,13 @@ export class DaemonRuntime {
     () => applyDaemonFollowInstalled(this.#replaceHooks()),
     FOLLOW_INTERVAL_MS,
   );
+  readonly #sweep: CacheSweep;
   readonly #instanceId = `daemon_${randomUUID()}`;
   readonly #startedAtMs = Date.now();
   readonly #stopped = new Set<() => void>();
   readonly #log: Logger;
   #homeWatch: ReturnType<typeof setInterval> | undefined;
+  #convert: ReturnType<typeof setTimeout> | undefined;
   #closing: Promise<void> | undefined;
   #exitCode = 0;
 
@@ -77,6 +84,7 @@ export class DaemonRuntime {
     this.#server = new RpcServer(log);
     this.#runner = new SyncRunner(runs, (event) => this.#emit(event), { version, log });
     this.#scheduler = new JobScheduler(runs, this.#runner, log);
+    this.#sweep = new CacheSweep(log, () => this.#busy() || this.#closing !== undefined);
     this.#register();
   }
 
@@ -106,9 +114,17 @@ export class DaemonRuntime {
     this.#scheduler.start();
     this.#minUpdate.start();
     this.#follow.start();
+    this.#sweep.start();
+    this.#convert = setTimeout(() => {
+      const converted = this.#runs.convertToIncremental();
+      if (!converted) this.#log.warn("run history could not be made to shrink; trying next start");
+    }, CONVERT_AFTER_MS);
+    this.#convert.unref();
     // A home deleted under it leaves a daemon nobody can reach or stop.
     const home = toolHome();
     this.#homeWatch = setInterval(() => {
+      // Trimmed at start alone, a daemon that runs for weeks lets its stderr capture grow unbounded.
+      trimCapture(logPath(home, DAEMON_STDERR_FILE));
       if (existsSync(home)) return;
       this.#log.warn("aireg's home is gone, so the daemon is stopping", { home });
       void this.close();
@@ -377,8 +393,10 @@ export class DaemonRuntime {
   async #finish(): Promise<void> {
     // Unbind last, or a replacement could abandon the rows this process is still finishing.
     clearInterval(this.#homeWatch);
+    clearTimeout(this.#convert);
     this.#minUpdate.stop();
     this.#follow.stop();
+    this.#sweep.stop();
     this.#scheduler.stop();
     this.#server.drain();
     await this.#runner.stop();

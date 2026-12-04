@@ -4,6 +4,7 @@ import {
   fstatSync,
   mkdirSync,
   openSync,
+  readSync,
   renameSync,
   rmdirSync,
   rmSync,
@@ -193,9 +194,32 @@ export function trimCapture(path: string, maxBytes = DEFAULT_MAX_BYTES): void {
   try {
     if ((statSync(path, { throwIfNoEntry: false })?.size ?? 0) <= maxBytes) return;
     copyFileSync(path, `${path}.1`);
+    // What was appended during the copy goes along too, so only a write in the instant before
+    // the truncate can be lost, not one landing at any point while a large file copies.
+    carryTail(path, `${path}.1`);
     truncateSync(path, 0);
   } catch {
     // A capture that cannot be trimmed must not keep the daemon from starting.
+  }
+}
+
+function carryTail(from: string, to: string): void {
+  // Both sizes and the read come from the open files, so nothing is judged by a stale path check.
+  const source = openSync(from, "r");
+  try {
+    const copy = openSync(to, "a");
+    try {
+      const copied = fstatSync(copy).size;
+      const grown = fstatSync(source).size - copied;
+      if (grown <= 0) return;
+      const tail = Buffer.alloc(grown);
+      const read = readSync(source, tail, 0, grown, copied);
+      writeSync(copy, tail, 0, read);
+    } finally {
+      closeSync(copy);
+    }
+  } finally {
+    closeSync(source);
   }
 }
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, open, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, vi } from "vitest";
 import {
@@ -137,6 +137,20 @@ describe("materialize", () => {
 
       const staged = await materialize("test", offline, skill, { into: cache });
       expect(await readFile(join(staged.root, "SKILL.md"), "utf8")).toBe("contents of SKILL.md");
+    });
+  });
+
+  test("marks a cached copy used each time it is read, so the cache sweep keeps it", async () => {
+    await into(async (home) => {
+      const skill = artifact("s1", "skill", "lint", ["SKILL.md"]);
+      const cache = keyed(join(home, "mirror"));
+      const first = await materialize("test", serving(new Set()), skill, { into: cache });
+      const month = new Date(Date.now() - 40 * 86_400_000);
+      await utimes(first.root, month, month);
+
+      const again = await materialize("test", serving(new Set()), skill, { into: cache });
+      expect(again.root).toBe(first.root);
+      expect((await stat(again.root)).mtimeMs).toBeGreaterThan(Date.now() - 60_000);
     });
   });
 

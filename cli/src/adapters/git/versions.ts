@@ -13,6 +13,7 @@ import {
 import { transportEnv } from "./env.ts";
 import { GitError, type GitLimits, git } from "./exec.ts";
 import { lsRemote, peel } from "./resolve.ts";
+import { HISTORY_DIR } from "./snapshot.ts";
 import { overLadder } from "./transport.ts";
 import type { SourceSpec } from "./url.ts";
 
@@ -224,7 +225,7 @@ export class GitVersions {
 
   async #fetchHistory(): Promise<string> {
     const { spec, limits } = this.#context;
-    const dir = join(this.#context.cacheDir(), "history", historyKey(spec));
+    const dir = join(this.#context.cacheDir(), HISTORY_DIR, historyKey(spec));
     return this.#context.exclusive(dir, () =>
       overLadder(spec, limits, async (attempt) => {
         const env = transportEnv(attempt.url);

@@ -11,11 +11,20 @@ export const RUN_SCHEMA_VERSION = 3;
 
 export const RUN_HISTORY_PER_JOB = 200;
 
-/** One run writes a row per artifact, so a run cap alone does not bound the file. */
-export const RUN_EVENTS_PER_JOB = 50_000;
+/**
+ * One run writes a row per artifact, so a run cap alone does not bound the file. A row costs
+ * about 500 bytes with its indexes, so this holds a job to roughly 10 MB.
+ */
+export const RUN_EVENTS_PER_JOB = 20_000;
 
 /** One-off runs have no job to prune under. */
 export const RUN_HISTORY_PER_ACCOUNT = 50;
+
+/** The same byte bound for one-off runs, which a hand-run export over every transcript can fill. */
+export const RUN_EVENTS_PER_ACCOUNT = 20_000;
+
+/** A checkpoint trims the write-ahead log back to this, or it stays at its largest transaction. */
+export const WAL_SIZE_LIMIT = 4 * 1024 * 1024;
 
 /** The CHECK lists come from the same arrays the code reads, so they cannot drift apart. */
 function oneOf(values: readonly string[]): string {
