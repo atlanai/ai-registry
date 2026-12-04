@@ -31,6 +31,9 @@ export const STAGING_PREFIX = ".staging-";
 /** In the daemon's state folder; its mtime is when the cache was last swept. */
 export const CACHE_SWEPT_FILE = "cache-swept";
 
+/** In the daemon's state folder: when the cache sweep's clock started, so nothing older is judged. */
+export const CACHE_CLOCK_FILE = "cache-clock";
+
 /** Usage events: the install ID and the notice shown, in the home, and the path on the release server. */
 export const TELEMETRY_ID_FILE = "telemetry-id";
 export const TELEMETRY_NOTICE_FILE = "telemetry-notice";

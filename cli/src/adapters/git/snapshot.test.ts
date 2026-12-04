@@ -96,3 +96,31 @@ test("clears what a removal cut short left, under a name no run reads as a commi
   expect(await sweepSnapshots(cache, cutoffs, join(tmp, "stages"))).toBe(1);
   expect(await readdir(dirname(leftover))).toEqual([]);
 });
+
+test("keeps the checkout before the newest, whatever tombstone a crash left beside it", async ({
+  tmp,
+  git,
+}) => {
+  const work = join(tmp, "work");
+  await git.init(work);
+  const cache = join(tmp, "cache");
+  const spec = parseSource(pathToFileURL(work).href);
+  const taken: string[] = [];
+  for (const round of [1, 2, 3]) {
+    if (round === 3) {
+      // Fresher than any checkout, so a prune ranking it would discard round 2's.
+      await mkdir(join(dirname(taken[0] as string), `.discard-${"f".repeat(40)}-x`, "repo"), {
+        recursive: true,
+      });
+    }
+    await writeFile(join(work, "note.md"), `round ${round}\n`);
+    const commit = await git.commit(work, `round ${round}`);
+    taken.push((await snapshot(() => cache, spec, undefined, commit, { timeoutMs: 60_000 })).root);
+  }
+  expect((await readdir(dirname(taken[2] as string))).sort()).toEqual(
+    taken
+      .slice(1)
+      .map((root) => basename(root))
+      .sort(),
+  );
+});

@@ -146,10 +146,10 @@ export async function materialize(
   // Whatever sits in the cache is used only once it checks out; anything else is fetched again.
   const reusable = async (dir: string, files: readonly FileRef[], envelope: Envelope) => {
     await guard(dir);
-    if (!(await exists(dir))) return false;
+    // Marked before it is checked, and a mark that fails is a miss: the sweep may have taken it.
+    if (!(await exists(dir)) || !(await touch(dir))) return false;
     try {
       await verifyAt(dir, files, envelope, fail);
-      await touch(dir);
       return true;
     } catch {
       await rm(dir, { recursive: true, force: true });
@@ -209,9 +209,12 @@ export async function materialize(
 }
 
 /** The mtime is when a run last used a cached copy, which the daemon's cache sweep goes by. */
-async function touch(dir: string): Promise<void> {
+async function touch(dir: string): Promise<boolean> {
   const now = new Date();
-  await lutimes(dir, now, now).catch(() => {});
+  return lutimes(dir, now, now).then(
+    () => true,
+    () => false,
+  );
 }
 
 function contentAt(artifact: Artifact, root: string): string {

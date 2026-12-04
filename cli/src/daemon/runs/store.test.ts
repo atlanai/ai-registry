@@ -553,14 +553,17 @@ describe("the file on disk", () => {
        const db = new DatabaseSync(process.argv[1]);
        db.exec("BEGIN IMMEDIATE");
        require("node:fs").writeFileSync(process.argv[2], "");
-       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
        db.exec("COMMIT");`,
       path,
       locked,
     ]);
     try {
       await vi.waitFor(() => expect(existsSync(locked)).toBe(true), { timeout: 5_000 });
+      const started = performance.now();
       expect(() => fill(store, "run_after", 2_000, 1, "job_1")).not.toThrow();
+      // It waited the lock out rather than finding it already gone.
+      expect(performance.now() - started).toBeGreaterThan(300);
     } finally {
       holder.kill();
       store.close();

@@ -51,7 +51,8 @@ export async function snapshot(
 
   if (commit !== undefined) {
     const cached = snapshotPath(cache(), spec, commit);
-    if (existsSync(cached)) return { root: await used(cached), commit, cached: true };
+    // Marked before it is read, and a mark that fails is a miss: the sweep may have taken it.
+    if (existsSync(cached) && (await used(cached))) return { root: cached, commit, cached: true };
   }
 
   const staging = await mkdtemp(join(tmpdir(), STAGE_PREFIX));
@@ -69,7 +70,8 @@ export async function snapshot(
     const final = snapshotPath(cache(), spec, head);
 
     // A concurrent run may have finished first; its copy is identical.
-    if (existsSync(final)) return { root: await used(final), commit: head, cached: true };
+    if (existsSync(final) && (await used(final)))
+      return { root: final, commit: head, cached: true };
 
     await mkdir(dirname(final), { recursive: true });
     try {
@@ -79,7 +81,8 @@ export async function snapshot(
       await cp(work, final, { recursive: true });
     }
     await pruneOlder(dirname(final), head);
-    return { root: await used(final), commit: head, cached: false };
+    await used(final);
+    return { root: final, commit: head, cached: false };
   } finally {
     // A leftover staging folder costs only disk; the snapshot or its error stands either way.
     await rm(staging, { recursive: true, force: true }).catch(() => {});
@@ -87,10 +90,12 @@ export async function snapshot(
 }
 
 /** The folder's mtime is when a run last read it, which is what pruning and sweeping go by. */
-async function used(root: string): Promise<string> {
+async function used(root: string): Promise<boolean> {
   const now = new Date();
-  await lutimes(root, now, now).catch(() => {});
-  return root;
+  return lutimes(root, now, now).then(
+    () => true,
+    () => false,
+  );
 }
 
 /** Keyed by commit, which for git is the content address; shared, so two aliases clone once. */
@@ -106,9 +111,12 @@ function snapshotPath(cache: string, spec: SourceSpec, commit: string): string {
 async function pruneOlder(repository: string, current: string): Promise<void> {
   // Best effort throughout: what a prune misses, the next snapshot of this registry prunes.
   const commits = await readdir(repository, { withFileTypes: true }).catch(() => []);
+  // A tombstone a crash left is no checkout to keep; it only takes up room.
+  for (const entry of commits.filter((one) => one.name.startsWith(DISCARD_PREFIX)))
+    await removeCounted(join(repository, entry.name));
   const dated = await Promise.all(
     commits
-      .filter((entry) => entry.isDirectory() && entry.name !== current)
+      .filter((entry) => entry.isDirectory() && SHA.test(entry.name) && entry.name !== current)
       .filter((entry) => !IN_USE.has(join(repository, entry.name)))
       .map(async (entry) => {
         const path = join(repository, entry.name);

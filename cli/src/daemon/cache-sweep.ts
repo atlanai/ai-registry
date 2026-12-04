@@ -1,9 +1,9 @@
-import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ID as GIT_ID, sweepSnapshots } from "#adapters/git/api.ts";
-import { PRIVATE_DIR } from "#core/fs/mode.ts";
+import { PRIVATE_DIR, PRIVATE_FILE } from "#core/fs/mode.ts";
 import type { Logger } from "#core/log/model.ts";
-import { CACHE_SWEPT_FILE } from "#core/product.ts";
+import { CACHE_CLOCK_FILE, CACHE_SWEPT_FILE } from "#core/product.ts";
 import { adapterCacheDir, stateDir } from "#core/store/paths.ts";
 import { cutoffs, installing, sweepStaging } from "#core/store/sweep.ts";
 
@@ -59,11 +59,9 @@ export class CacheSweep {
       const last = (await stat(stamp).catch(() => undefined))?.mtimeMs;
       if (last !== undefined && now - last < SWEEP_EVERY_MS) return undefined;
       const at = cutoffs(now);
-      // Runs mark what they use only from this version on, so the first sweep starts the clock:
-      // nothing counts as unused until a whole window of marks has passed.
-      const since = Number.parseInt(await readFile(stamp, "utf8").catch(() => ""), 10);
-      const clockFrom = Number.isFinite(since) ? since : now;
-      if (clockFrom > at.unused) at.unused = Number.NEGATIVE_INFINITY;
+      // Runs mark what they use only from this version on, so nothing counts as unused until a
+      // whole window of marks has passed since the clock started, at the first check.
+      if ((await clockStart(now)) > at.unused) at.unused = Number.NEGATIVE_INFINITY;
       // An install in progress may read what it staged or checked out at any moment.
       if (await installing(at)) return undefined;
       const swept = {
@@ -71,7 +69,7 @@ export class CacheSweep {
         snapshots: await sweepSnapshots(adapterCacheDir(GIT_ID), at, this.#stages),
       };
       await mkdir(stateDir(), { recursive: true, mode: PRIVATE_DIR });
-      await writeFile(stamp, String(clockFrom));
+      await writeFile(stamp, "");
       await utimes(stamp, new Date(now), new Date(now));
       this.#log.info("cache swept", swept);
       return swept;
@@ -82,4 +80,17 @@ export class CacheSweep {
       this.#sweeping = false;
     }
   }
+}
+
+/** When the clock started, written atomically, so a crash cannot leave it empty and restart it. */
+async function clockStart(now: number): Promise<number> {
+  const path = join(stateDir(), CACHE_CLOCK_FILE);
+  const since = Number.parseInt(await readFile(path, "utf8").catch(() => ""), 10);
+  if (Number.isFinite(since) && since <= now) return since;
+  // None yet, or one written while the system clock ran ahead, which is started again from now.
+  await mkdir(stateDir(), { recursive: true, mode: PRIVATE_DIR });
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, String(now), { mode: PRIVATE_FILE });
+  await rename(temporary, path);
+  return now;
 }
