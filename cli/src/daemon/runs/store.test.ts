@@ -18,11 +18,13 @@ import {
   WAL_SIZE_LIMIT,
 } from "./store-schema.ts";
 
-// The real budget takes 75,000 writes to cross; pruning is the same at any size.
+// The real budgets take tens of thousands of writes to cross, slow enough on Windows to time out.
+// Pruning and trimming the log behave the same at any size.
 vi.mock("./store-schema.ts", async (actual) => ({
   ...(await actual<typeof import("./store-schema.ts")>()),
   RUN_EVENTS_PER_JOB: 1_000,
   RUN_EVENTS_PER_ACCOUNT: 1_000,
+  WAL_SIZE_LIMIT: 256 * 1024,
 }));
 
 /** One run of `items` settled events, created, run and finished in order. */
@@ -492,7 +494,7 @@ describe("the file on disk", () => {
     const store = await SqliteRunStore.open(path);
     try {
       // A prune that drops a large run writes one large transaction, past the log's limit.
-      fill(store, "run_large", 1_000, 30_000, "job_1");
+      fill(store, "run_large", 1_000, 10_000, "job_1");
       fill(store, "run_next", 1_001, 1, "job_1");
       expect(store.get("run_large")).toBeUndefined();
       expect((await stat(`${path}-wal`)).size).toBeGreaterThan(WAL_SIZE_LIMIT);
