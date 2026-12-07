@@ -47,7 +47,7 @@ function Frontmatter({ yaml }: { yaml: string }) {
   );
 }
 
-/** Top-level JSON objects (such as an MCP server's `server.json`) render as source, not Markdown. */
+/** Top-level JSON objects (such as `server.json` or `plugin.json`) render as source, not Markdown. */
 function isJsonObject(text: string): boolean {
   const trimmed = text.trimStart();
   if (!trimmed.startsWith("{")) return false;
@@ -60,7 +60,10 @@ function isJsonObject(text: string): boolean {
 }
 
 function isSourceDocument(text: string, kind: string | undefined): boolean {
-  return kind === "semantic_model" || (kind === "mcp_server" && isJsonObject(text));
+  return (
+    kind === "semantic_model" ||
+    ((kind === "mcp_server" || kind === "plugin") && isJsonObject(text))
+  );
 }
 
 function EmptyFile() {

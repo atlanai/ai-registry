@@ -60,18 +60,38 @@ export function counts(values: readonly string[]): [string, number][] {
 
 const flag = (state: UiState) => (state.scope === "project" ? "" : " -g");
 
-/** What a person may need to act on, and the command that settles each, in the console's words. */
-const NEEDS_LOOK: Record<string, (artifact: UiArtifact, state: UiState) => string> = {
-  edited: (a, s) =>
-    `aireg sync${flag(s)} compares it with ${a.registry}; publish it to keep your edit`,
-  missing: (_, s) => `aireg install${flag(s)} links it again`,
-  dangling: (_, s) => `aireg status${flag(s)} names the link to remove`,
-  failed: (a, s) => `aireg status${flag(s)} shows why ${a.registry} would not serve it`,
-  unpublished: () => "aireg publish <folder> --to <registry>/<namespace>",
-  duplicate: () => "An installed artifact has this name; remove or rename this copy",
+export interface AuditAction {
+  command?: string | undefined;
+  note: string;
+}
+
+/** What a person may need to act on, splitting any runnable command from its guidance. */
+const NEEDS_LOOK: Record<string, (artifact: UiArtifact, state: UiState) => AuditAction> = {
+  edited: (a, s) => ({
+    command: `aireg sync${flag(s)}`,
+    note: `Compares with ${a.registry}; publish to keep your edit`,
+  }),
+  missing: (_, s) => ({
+    command: `aireg install${flag(s)}`,
+    note: "Links it again",
+  }),
+  dangling: (_, s) => ({
+    command: `aireg status${flag(s)}`,
+    note: "Names the link to remove",
+  }),
+  failed: (a, s) => ({
+    command: `aireg status${flag(s)}`,
+    note: `Shows why ${a.registry} would not serve it`,
+  }),
+  unpublished: () => ({
+    note: "aireg publish <folder> --to <registry>/<namespace>",
+  }),
+  duplicate: () => ({
+    note: "An installed artifact has this name; remove or rename this copy",
+  }),
 };
 
-export function nextStep(artifact: UiArtifact, state: UiState): string | undefined {
+export function nextStep(artifact: UiArtifact, state: UiState): AuditAction | undefined {
   return NEEDS_LOOK[artifact.state]?.(artifact, state);
 }
 
