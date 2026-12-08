@@ -69,7 +69,8 @@ export async function guardsOf(plan: Plan, scope: GuardScope): Promise<Map<strin
         await guardLink(action.to, action.recorded, scope, text, action.written),
       );
     } else if (action.kind === "unlink" && action.link !== undefined) {
-      guards.set(action.to, await guardLink(action.to, action.link.mode, scope));
+      const { mode, digest } = action.link;
+      guards.set(action.to, await guardLink(action.to, mode, scope, undefined, digest));
     }
   }
   return guards;

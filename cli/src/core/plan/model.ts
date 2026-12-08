@@ -127,8 +127,8 @@ export type Action =
       to: string;
       /** This scope's copy, holding edits made after installation. */
       edited?: boolean;
-      /** The target link the lock recorded here, when this is one. */
-      link?: { target: string; mode: LinkMode };
+      /** The target link the lock recorded here, with a copy's digest as written. */
+      link?: { target: string; mode: LinkMode; digest?: string };
     }
   | {
       kind: "configure";
