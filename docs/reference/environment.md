@@ -80,6 +80,8 @@ aireg makes four kinds of request:
 
 The first command after install prints a notice about usage events on stderr and sends nothing; later commands send. Run `aireg config set telemetry false`, or set `DO_NOT_TRACK=1` or `AIREG_DISABLE_TELEMETRY=1`, to stop usage events and the GitHub check. A build from source sends none.
 
+The macOS and Linux installer downloads the release with `User-Agent: aireg-install/<version>`. It adds `agent=<name>` when a coding agent runs it, from the agent variables above, and `ci=1` when `CI` is set. It sends nothing else. With `DO_NOT_TRACK` or `AIREG_DISABLE_TELEMETRY` set, it sends curl's own `User-Agent` instead.
+
 Set `AIREG_DISABLE_UPDATE_CHECK=1` to stop the update requests, then update with [`aireg self update`](self.md) when you choose. aireg also skips them when `CI` is set. A build from source doesn't check or update itself.
 
 ## See also

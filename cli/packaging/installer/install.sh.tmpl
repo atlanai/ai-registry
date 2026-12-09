@@ -29,12 +29,46 @@ sha256_file() {
   printf '%s\n' "${output%% *}"
 }
 
+# The coding agent running this installer, from the variables agents set (docs/reference/environment.md).
+# Empty when a person runs it in their own shell.
+caller_agent() {
+  if [ -n "${CLAUDECODE:-}" ]; then echo claude-code
+  elif [ -n "${CODEX_SANDBOX:-}${CODEX_CI:-}${CODEX_THREAD_ID:-}" ]; then echo codex
+  elif [ -n "${CURSOR_AGENT:-}" ]; then echo cursor
+  elif [ -n "${COPILOT_CLI:-}" ]; then echo github-copilot
+  elif [ -n "${GEMINI_CLI:-}" ]; then echo gemini-cli
+  elif [ -n "${GROK_SESSION_ID:-}" ]; then echo grok
+  elif [ -n "${PI_CODING_AGENT:-}" ]; then echo pi
+  elif [ -n "${ANTIGRAVITY_AGENT:-}" ]; then echo antigravity
+  elif [ -n "${AUGMENT_AGENT:-}" ]; then echo augment
+  elif [ -n "${OPENCODE:-}" ]; then echo opencode
+  elif [ -n "${REPL_ID:-}" ]; then echo replit
+  elif [ -n "${AI_AGENT:-}${HERMES_AGENT:-}" ]; then echo other
+  fi
+}
+
+# The User-Agent of release downloads: the installer version, plus the coding agent and CI when set,
+# so the release server can count agent-led installs. No other fields. DO_NOT_TRACK or
+# AIREG_DISABLE_TELEMETRY keeps curl's own User-Agent.
+download_user_agent() {
+  if [ -n "${DO_NOT_TRACK:-}${AIREG_DISABLE_TELEMETRY:-}" ]; then
+    curl --version | head -n 1 | awk '{print "curl/" $2}'
+    return
+  fi
+  ua="$name-install/$VERSION"
+  agent=$(caller_agent)
+  [ -n "$agent" ] && ua="$ua agent=$agent"
+  [ -n "${CI:-}" ] && ua="$ua ci=1"
+  printf '%s\n' "$ua"
+}
+
 # Fetches a release file and holds it to the digest pinned in this script. A terminal
 # gets curl's one-line progress bar, erased once the download is done.
 fetch() {
   progress=--silent
   [ -t 2 ] && progress=--progress-bar
   curl --proto '=https' --tlsv1.2 --fail "$progress" --show-error --location \
+    --user-agent "$(download_user_agent)" \
     --output "$stage_dir/$2" "{{ArtifactBase}}/$1"
   if [ -t 2 ]; then
     printf '\033[1A\033[2K' >&2
