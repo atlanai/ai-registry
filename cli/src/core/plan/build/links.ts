@@ -239,9 +239,11 @@ export function recopyPlugins(build: BuildState): void {
 function recopyPlugin(build: BuildState, to: string): void {
   const holder = build.claimed.get(to);
   if (holder === undefined || build.linked.has(to)) return;
+  // The folder was a copy whether the target or `--copy` asked for it; a member placed as a link
+  // is already in build.linked, so what is left here keeps the copy.
   const link = build.wants
     .get(holder)
-    ?.find((each) => each.absolute === to && each.shared === true && each.copy === true);
+    ?.find((each) => each.absolute === to && each.shared === true);
   if (link === undefined) return;
   const prior = sharedAt(build, link);
   build.linked.add(to);

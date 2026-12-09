@@ -201,13 +201,9 @@ describe("a destination reached through a target folder that is a link", () => {
 });
 
 describe("a recorded link going away", () => {
-  function unlinkPlan(mode: LinkMode): Plan {
-    return {
-      ...emptyPlan(),
-      actions: [
-        { kind: "unlink", name: "ws/hello", to: dest(), link: { target: "universal", mode } },
-      ],
-    };
+  function unlinkPlan(mode: LinkMode, digest?: string): Plan {
+    const link = { target: "universal", mode, ...(digest === undefined ? {} : { digest }) };
+    return { ...emptyPlan(), actions: [{ kind: "unlink", name: "ws/hello", to: dest(), link }] };
   }
 
   test("moves a folder that replaced the link into the backups, never deletes it", async () => {
@@ -254,5 +250,24 @@ describe("a recorded link going away", () => {
     const result = await apply({ plan: unlinkPlan("copy"), roots, fetch, env: process.env });
     await expect(lstat(dest())).rejects.toThrow();
     expect(result.backedUp).toEqual([]);
+  });
+
+  test("removes a copy still as written, and backs up one edited since", async () => {
+    await folder(dest(), "as written\n");
+    const wrote = await digest(dest());
+    const removed = await apply({
+      plan: unlinkPlan("copy", wrote),
+      roots,
+      fetch,
+      env: process.env,
+    });
+    await expect(lstat(dest())).rejects.toThrow();
+    expect(removed.backedUp).toEqual([]);
+
+    await folder(dest(), "MY LOCAL EDIT\n");
+    const result = await apply({ plan: unlinkPlan("copy", wrote), roots, fetch, env: process.env });
+    await expect(lstat(dest())).rejects.toThrow();
+    const moved = result.backedUp[0]?.to ?? "";
+    expect(await readFile(join(moved, "SKILL.md"), "utf8")).toBe("MY LOCAL EDIT\n");
   });
 });

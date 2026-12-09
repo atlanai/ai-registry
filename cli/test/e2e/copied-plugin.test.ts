@@ -104,4 +104,40 @@ describe("a namespace Cursor loads as a copied plugin", () => {
     const kept = join(home, ".registry", "backups", stamp as string, "cursor", "local", "team");
     expect(await skill(kept, "alpha")).toBe("mine\n");
   });
+
+  test("takes a removed member out of a namespace copied with --copy", async ({
+    aireg,
+    team: { home, serve },
+    tmp,
+  }) => {
+    const run = async (args: string[]) => {
+      const ran = await aireg([...args, "-g", "--yes"], { cwd: tmp });
+      expect(ran.code, ran.stderr).toBe(0);
+      return ran;
+    };
+    const copied = join(home, ".claude", "skills", "team");
+    await serve({ alpha: "a1", beta: "b1" });
+    await run([
+      "add",
+      "https://team.example",
+      "--adapter",
+      "team",
+      "--all",
+      "--for",
+      "claude-code",
+      "--copy",
+      "--no-auto-update",
+    ]);
+    expect(lstatSync(copied).isSymbolicLink()).toBe(false);
+    expect(await skills(copied)).toEqual(["alpha", "beta"]);
+
+    await run(["remove", "team/beta"]);
+    expect(await skills(copied)).toEqual(["alpha"]);
+
+    await serve({ alpha: "a1", gamma: "g1" });
+    await run(["update"]);
+    await serve({ gamma: "g1" });
+    await run(["update"]);
+    expect(await skills(copied)).toEqual(["gamma"]);
+  });
 });

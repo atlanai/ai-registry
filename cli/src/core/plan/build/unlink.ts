@@ -37,9 +37,13 @@ function unlink(
     name,
     to,
     ...(how.edited === true ? { edited: true } : {}),
-    ...(how.link === undefined ? {} : { link: { target: how.link.target, mode: how.link.mode } }),
+    ...(how.link === undefined ? {} : { link: recordedLink(how.link) }),
   });
   return true;
+}
+
+function recordedLink({ target, mode, digest }: LockArtifact["links"][number]) {
+  return { target, mode, ...(digest === undefined ? {} : { digest }) };
 }
 
 /**
