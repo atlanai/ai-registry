@@ -11,6 +11,7 @@ import {
   LINK_RESCAN_MS,
   MAX_WAIT_MS,
   QUIET_MS,
+  REARM_MS,
   SETTLE_MS,
   type WatchFolder,
   watchedFolders,
@@ -284,6 +285,28 @@ describe("JobWatcher", () => {
     await watcher.check();
     await vi.waitFor(() => expect(first?.closed).toBe(true));
     await vi.waitFor(() => expect(open().map(({ path }) => path)).toContain(target));
+    watcher.stop();
+  });
+
+  test("opens every watch afresh now and then without reporting a change", async ({ tmp }) => {
+    vi.useFakeTimers(FAKE_TIMERS);
+    const { watcher, changed, opened, open } = setup({ job_a: [tmp] });
+    await watcher.sync(config([job("job_a")]));
+    await vi.advanceTimersByTimeAsync(REARM_MS - 1);
+    await watcher.check();
+    expect(opened).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await watcher.check();
+    expect(opened).toHaveLength(2);
+    expect(opened[0]?.closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(MAX_WAIT_MS);
+    expect(changed).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    open()[0]?.emit("my-skill/SKILL.md");
+    await vi.advanceTimersByTimeAsync(QUIET_MS);
+    expect(changed).toHaveBeenCalledOnce();
     watcher.stop();
   });
 

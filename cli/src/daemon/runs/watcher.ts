@@ -24,6 +24,8 @@ const RETRY_CEILING_MS = 30 * 60_000;
 const RECHECK_MS = 100;
 /** Symlinked folders are rescanned this often even without an event, as a re-point reports none. */
 export const LINK_RESCAN_MS = 60_000;
+/** A watch can go silent after sleep or a remount without any error, so each is renewed. */
+export const REARM_MS = 20 * 60_000;
 
 const NOISE = [/^\.DS_Store$/, /^Thumbs\.db$/i, /^\.#/, /~$/, /\.sw[a-px]$/, /^4913$/, /\.tmp$/i];
 
@@ -357,6 +359,8 @@ class Folder {
       if (generation !== this.#generation) return;
       if (force || found.identity !== armed || (links !== undefined && links !== this.#links)) {
         await this.arm(force || !(isWaiting(found.identity) && isWaiting(armed)));
+      } else if (performance.now() - this.#armedAtMs >= REARM_MS) {
+        await this.arm();
       } else if (performance.now() - this.#armedAtMs >= RETRY_FLOOR_MS) {
         this.#failures = 0;
       }
