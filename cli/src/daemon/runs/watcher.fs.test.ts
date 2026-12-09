@@ -20,10 +20,13 @@ const CONFIG: RegistryConfig = {
 const settle = () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS * 2));
 
 /** Through the operating system's own watch, so each platform CI runs on proves it reports. */
-describe.each([
-  { how: "one recursive watch", recursive: true },
-  { how: "a watch per folder", recursive: false },
-])("JobWatcher on a real folder, with $how", ({ recursive }) => {
+// Node on Linux never takes the recursive path: its recursive watch throws on unreadable folders.
+describe.each(
+  [
+    { how: "one recursive watch", recursive: true },
+    { how: "a watch per folder", recursive: false },
+  ].filter(({ recursive }) => !recursive || process.platform !== "linux"),
+)("JobWatcher on a real folder, with $how", ({ recursive }) => {
   test("reports an edit in a nested folder", async ({ tmp }) => {
     const skills = join(tmp, "skills");
     await mkdir(join(skills, "my-skill"), { recursive: true });
