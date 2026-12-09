@@ -81,7 +81,7 @@ function setup(folders: Record<string, readonly string[]>, recursive = true) {
 }
 
 const FAKE_TIMERS: Parameters<typeof vi.useFakeTimers>[0] = {
-  toFake: ["setTimeout", "clearTimeout", "Date"],
+  toFake: ["setTimeout", "clearTimeout", "Date", "performance"],
 };
 
 afterEach(() => {
@@ -109,6 +109,22 @@ describe("JobWatcher", () => {
     expect(changed.mock.calls[0]?.[0]).toBe("job_a");
     expect(changed.mock.calls[0]?.[1]).toBeGreaterThanOrEqual(before);
     expect(changed.mock.calls[0]?.[1]).toBeLessThan(performance.now());
+    watcher.stop();
+  });
+
+  test("still waits for quiet when the wall clock jumps mid-burst", async ({ tmp }) => {
+    vi.useFakeTimers(FAKE_TIMERS);
+    const { watcher, changed, open } = setup({ job_a: [tmp] });
+    await watcher.sync(config([job("job_a")]));
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+
+    open()[0]?.emit("my-skill/SKILL.md");
+    vi.setSystemTime(Date.now() + 3_600_000);
+    open()[0]?.emit("my-skill/SKILL.md");
+    await vi.advanceTimersByTimeAsync(QUIET_MS - 1);
+    expect(changed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(changed).toHaveBeenCalledOnce();
     watcher.stop();
   });
 

@@ -289,9 +289,9 @@ class Folder {
     const { at, real } = found;
     try {
       if (real !== undefined) {
-        const armedAt = Date.now();
+        const armedAt = performance.now();
         const counts = (filename: string | null) =>
-          Date.now() - armedAt >= SETTLE_MS && (filename === null || !isNoise(filename));
+          performance.now() - armedAt >= SETTLE_MS && (filename === null || !isNoise(filename));
         this.#openTree(real, (filename) => {
           if (counts(filename)) this.#inside(filename, basename(real));
         });
@@ -307,7 +307,7 @@ class Folder {
     }
     this.#identity = found.identity;
     this.#links = linksKey(links);
-    this.#armedAtMs = Date.now();
+    this.#armedAtMs = performance.now();
     if (report) this.#hooks.changed();
   }
 
@@ -349,7 +349,7 @@ class Folder {
       if (generation !== this.#generation) return;
       if (force || found.identity !== armed || links !== this.#links) {
         await this.arm(force || !(isWaiting(found.identity) && isWaiting(armed)));
-      } else if (Date.now() - this.#armedAtMs >= RETRY_FLOOR_MS) {
+      } else if (performance.now() - this.#armedAtMs >= RETRY_FLOOR_MS) {
         this.#failures = 0;
       }
     } finally {
@@ -574,8 +574,7 @@ export class JobWatcher {
   }
 
   #settleJob(jobId: string): void {
-    const now = Date.now();
-    const changedAt = performance.now();
+    const now = performance.now();
     const burst = this.#bursts.get(jobId);
     const firstAtMs = burst?.firstAtMs ?? now;
     clearTimeout(burst?.timer);
@@ -583,7 +582,7 @@ export class JobWatcher {
     const timer = setTimeout(() => {
       this.#bursts.delete(jobId);
       // The last change, so a run that started after it is known to have read it.
-      if (!this.#stopped && this.#jobs.has(jobId)) this.#changed(jobId, changedAt);
+      if (!this.#stopped && this.#jobs.has(jobId)) this.#changed(jobId, now);
     }, wait);
     timer.unref?.();
     this.#bursts.set(jobId, { firstAtMs, timer });
