@@ -9,6 +9,7 @@ import { isMissing } from "#core/fs/path.ts";
 import { DATABASE_FILE } from "#core/product.ts";
 import {
   EMPTY_RUN_COUNTS,
+  isRunTrigger,
   type RunCounts,
   RunErrorCode,
   type RunEvent,
@@ -34,7 +35,10 @@ import {
   RUN_SCHEMA,
   RUN_SCHEMA_VERSION,
   RUN_TABLES,
+  RUNS_INDEXES,
+  runsTable,
   WAL_SIZE_LIMIT,
+  WIDENED_FROM_VERSION,
 } from "./store-schema.ts";
 
 type Row = Record<string, unknown>;
@@ -91,6 +95,12 @@ export class SqliteRunStore implements RunStore {
   }
 
   create(input: CreateRun): RunRecord {
+    // The table no longer checks it, so a typo cannot reach history unnoticed.
+    if (!isRunTrigger(input.trigger)) {
+      throw new AiregError(`Unknown run trigger ${quoted(input.trigger)}.`, {
+        code: ErrorCode.Invalid,
+      });
+    }
     return this.#transaction(() => {
       this.#prepare(
         `INSERT INTO runs (
@@ -494,12 +504,46 @@ async function prepare(database: DatabaseSync, path: string, onDisk: boolean): P
     for (const file of [path, `${path}-wal`, `${path}-shm`]) await ownerOnly(file, PRIVATE_FILE);
   }
   const version = (database.prepare("PRAGMA user_version").get() as Row).user_version;
+  if (version === WIDENED_FROM_VERSION) {
+    widenRuns(database);
+    return;
+  }
   // History is a cache, so any layout but this one is rebuilt, never migrated.
   if (version !== RUN_SCHEMA_VERSION) {
     const drops = RUN_TABLES.map((table) => `DROP TABLE IF EXISTS ${table};`).join(" ");
     database.exec(
       `BEGIN IMMEDIATE; ${drops} ${RUN_SCHEMA} PRAGMA user_version=${RUN_SCHEMA_VERSION}; COMMIT;`,
     );
+  }
+}
+
+/** SQLite's documented table rebuild: foreign keys off, so dropping `runs` keeps its events. */
+function widenRuns(database: DatabaseSync): void {
+  database.exec("PRAGMA foreign_keys=OFF;");
+  try {
+    database.exec("BEGIN IMMEDIATE;");
+    // Another process may have widened it between the first read and this lock.
+    const version = (database.prepare("PRAGMA user_version").get() as Row).user_version;
+    if (version === WIDENED_FROM_VERSION) {
+      database.exec(
+        `${runsTable("runs_widened")}
+         INSERT INTO runs_widened SELECT * FROM runs; DROP TABLE runs;
+         ALTER TABLE runs_widened RENAME TO runs; ${RUNS_INDEXES}
+         PRAGMA user_version=${RUN_SCHEMA_VERSION};`,
+      );
+    }
+    database.exec("COMMIT;");
+  } catch (error) {
+    if (database.isTransaction) {
+      try {
+        database.exec("ROLLBACK;");
+      } catch {
+        // Keep the original error.
+      }
+    }
+    throw error;
+  } finally {
+    database.exec("PRAGMA foreign_keys=ON;");
   }
 }
 

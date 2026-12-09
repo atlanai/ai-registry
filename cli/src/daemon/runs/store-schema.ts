@@ -1,5 +1,5 @@
 import { KINDS } from "#adapter/index.ts";
-import { ACTIVE_RUN_STATES, ITEM_OUTCOMES, RUN_STATES, RUN_TRIGGERS } from "#core/run/model.ts";
+import { ACTIVE_RUN_STATES, ITEM_OUTCOMES, RUN_STATES } from "#core/run/model.ts";
 import { DISPOSITIONS } from "#core/sync/model.ts";
 import { SYNC_OPERATIONS } from "#core/sync/policy.ts";
 
@@ -7,7 +7,10 @@ import { SYNC_OPERATIONS } from "#core/sync/policy.ts";
  * History is a cache, so any other layout is rebuilt. Raise it whenever a CHECK below takes a
  * new value, such as a kind: a file built before then refuses the row.
  */
-export const RUN_SCHEMA_VERSION = 3;
+export const RUN_SCHEMA_VERSION = 4;
+
+/** Differs only in the CHECK on `runs.trigger`, so its rows are carried over rather than dropped. */
+export const WIDENED_FROM_VERSION = 3;
 
 export const RUN_HISTORY_PER_JOB = 200;
 
@@ -34,10 +37,12 @@ function oneOf(values: readonly string[]): string {
 /** The partial index matches only this exact text. */
 export const ACTIVE = `state IN (${oneOf(ACTIVE_RUN_STATES)})`;
 
-export const RUN_SCHEMA = `
+/** Named apart so a widening can build the new layout beside the old one. */
+export function runsTable(name: string): string {
+  return `
 -- One execution of exactly one job. Counts are not stored: they are derived
 -- from run_events, which is the only record of what happened to each item.
-CREATE TABLE runs (
+CREATE TABLE ${name} (
   id TEXT PRIMARY KEY,
   -- Null for a one-off run started by hand rather than by a job.
   job_id TEXT,
@@ -45,7 +50,8 @@ CREATE TABLE runs (
   account_id TEXT NOT NULL,
   config_revision INTEGER NOT NULL CHECK (config_revision >= 0),
   mode TEXT NOT NULL,
-  trigger TEXT NOT NULL CHECK (trigger IN (${oneOf(RUN_TRIGGERS)})),
+  -- Checked in code, like mode, so a new trigger never needs the table rebuilt.
+  trigger TEXT NOT NULL,
   state TEXT NOT NULL CHECK (state IN (${oneOf(RUN_STATES)})),
   -- The step a running run has reached; null once it is terminal. A free name
   -- rather than an enum: steps are declared, so aireg cannot list them.
@@ -60,7 +66,20 @@ CREATE TABLE runs (
   CHECK ((${ACTIVE} AND finished_at_ms IS NULL) OR
          (NOT (${ACTIVE}) AND finished_at_ms IS NOT NULL))
 ) STRICT;
+`;
+}
 
+/** Dropped with the table, so a widening creates them again. */
+export const RUNS_INDEXES = `
+-- NULLs are distinct in a UNIQUE index, which is exactly right here: it bounds
+-- a job to one live run while leaving one-off runs unconstrained.
+CREATE UNIQUE INDEX active_run_per_job ON runs(job_id) WHERE ${ACTIVE};
+CREATE INDEX runs_by_job_time ON runs(job_id, requested_at_ms DESC, id DESC);
+CREATE INDEX runs_by_account_time ON runs(account_id, requested_at_ms DESC, id DESC);
+CREATE INDEX runs_by_state_time ON runs(state, requested_at_ms DESC, id DESC);
+`;
+
+export const RUN_SCHEMA = `${runsTable("runs")}
 -- What happened, item by item. A row with an artifact is one item's outcome;
 -- one without is a run-level transition such as a phase change.
 CREATE TABLE run_events (
@@ -87,12 +106,7 @@ CREATE TABLE run_events (
   UNIQUE (run_id, seq)
 ) STRICT;
 
--- NULLs are distinct in a UNIQUE index, which is exactly right here: it bounds
--- a job to one live run while leaving one-off runs unconstrained.
-CREATE UNIQUE INDEX active_run_per_job ON runs(job_id) WHERE ${ACTIVE};
-CREATE INDEX runs_by_job_time ON runs(job_id, requested_at_ms DESC, id DESC);
-CREATE INDEX runs_by_account_time ON runs(account_id, requested_at_ms DESC, id DESC);
-CREATE INDEX runs_by_state_time ON runs(state, requested_at_ms DESC, id DESC);
+${RUNS_INDEXES}
 CREATE INDEX run_events_by_item ON run_events(run_id, artifact);
 -- Covers the per-run counts the scheduler asks for every second, so they read no table rows.
 CREATE INDEX run_events_counts ON run_events(run_id, event_type, outcome);

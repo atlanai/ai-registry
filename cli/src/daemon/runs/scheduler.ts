@@ -6,8 +6,9 @@ import { nullLogger } from "#core/log/logger.ts";
 import type { Logger } from "#core/log/model.ts";
 import { ACTIVE_RUN_STATES, isActive, type RunTrigger } from "#core/run/model.ts";
 import { MAX_PAGE_SIZE, type RunStore } from "#core/run/store.ts";
-import { dueAt, QUIET_LOOKBACK, retryBackoff } from "./failure.ts";
+import { dueAt, isFailing, QUIET_LOOKBACK, retryBackoff, watchDueAt } from "./failure.ts";
 import type { SyncRunner } from "./runner.ts";
+import { JobWatcher, type JobWatcherOptions } from "./watcher.ts";
 
 const TICK_MS = 1_000;
 
@@ -34,6 +35,14 @@ export class JobScheduler {
   readonly #runner: SyncRunner;
   readonly #log: Logger;
   readonly #steadyKinds: () => Promise<ReadonlySet<string>>;
+  readonly #watcher: JobWatcher;
+  /**
+   * When a watched folder of each job last changed; one entry is one run, however many changes.
+   * On `performance.now()`'s clock, with `#began`, so a clock stepped back cannot strand one.
+   */
+  readonly #changed = new Map<string, number>();
+  /** When each job's latest run began, as near as this process knows, on the same clock. */
+  readonly #began = new Map<string, { runId: string | undefined; at: number }>();
   #config: { stamp: string; value: RegistryConfig } | undefined;
 
   constructor(
@@ -41,11 +50,18 @@ export class JobScheduler {
     runner: SyncRunner,
     log: Logger = nullLogger(),
     steadyKinds: () => Promise<ReadonlySet<string>> = steadyStepKinds,
+    watch: JobWatcherOptions = {},
   ) {
     this.#runs = runs;
     this.#runner = runner;
     this.#log = log;
     this.#steadyKinds = steadyKinds;
+    this.#watcher = new JobWatcher((jobId, atMs) => this.watched(jobId, atMs), { log, ...watch });
+  }
+
+  /** A watched folder changed: the job runs at the next tick that may start it. */
+  watched(jobId: string, changedAt = performance.now()): void {
+    this.#changed.set(jobId, Math.max(changedAt, this.#changed.get(jobId) ?? -Infinity));
   }
 
   start(): void {
@@ -57,6 +73,9 @@ export class JobScheduler {
   stop(): void {
     if (this.#timer !== undefined) clearInterval(this.#timer);
     this.#timer = undefined;
+    this.#watcher.stop();
+    this.#changed.clear();
+    this.#began.clear();
   }
 
   async tick(): Promise<void> {
@@ -69,6 +88,14 @@ export class JobScheduler {
         const live = new Set(config.jobs.map(({ id }) => id));
         for (const id of this.#deferred.keys()) if (!live.has(id)) this.#deferred.delete(id);
         this.#runs.forgetJobs(live);
+        for (const id of this.#began.keys()) if (!live.has(id)) this.#began.delete(id);
+        void this.#watcher.sync(config);
+      }
+      this.#watcher.check();
+      // A change to a job nobody may start any more needs no run.
+      for (const id of this.#changed.keys()) {
+        const job = config.jobs.find((entry) => entry.id === id);
+        if (config.paused || job?.schedule.enabled !== true) this.#changed.delete(id);
       }
       if (config.paused) return;
       if (this.#scheduledRunsGoing() >= MAX_SCHEDULED_RUNS) return;
@@ -122,17 +149,33 @@ export class JobScheduler {
     if ((this.#deferred.get(job.id)?.nextAttemptAtMs ?? 0) > now) return undefined;
     const recent = this.#runs.list({ jobId: job.id, limit: QUIET_LOOKBACK });
     const latest = recent.at(0);
+    if (latest !== undefined && this.#began.get(job.id)?.runId !== latest.id) {
+      // From its own record, since a full cap can keep this from seeing it for a while.
+      const age = Math.max(0, Date.now() - (latest.startedAtMs ?? latest.requestedAtMs));
+      this.#began.set(job.id, { runId: latest.id, at: performance.now() - age });
+    }
+    const changedAt = this.#changed.get(job.id);
+    // A run that began after the change reads it; only a later change needs another run.
+    if (changedAt !== undefined && (this.#began.get(job.id)?.at ?? -Infinity) >= changedAt) {
+      this.#changed.delete(job.id);
+    }
     if (latest !== undefined && isActive(latest.state)) return undefined;
     const keepsInterval = job.steps.some((step) => steady.has(step.kind));
     const at = dueAt(job, recent, keepsInterval, now);
-    if (at > now) return undefined;
-    return { at, trigger: latest === undefined ? "startup" : "schedule" };
+    if (at <= now) return { at, trigger: latest === undefined ? "startup" : "schedule" };
+    if (!this.#changed.has(job.id) || isFailing(recent)) return undefined;
+    // Just due, so jobs overdue on their schedule still go first.
+    return watchDueAt(recent, now) > now ? undefined : { at: now, trigger: "watch" };
   }
 
   async #start(jobId: string, trigger: RunTrigger, now: number): Promise<boolean> {
     try {
-      await this.#runner.start(jobId, "sync", trigger);
+      const beginning = performance.now();
+      const run = await this.#runner.start(jobId, "sync", trigger);
       this.#deferred.delete(jobId);
+      this.#began.set(jobId, { runId: run.id, at: beginning });
+      // The run just started reads every change before it; a later one asks again.
+      if ((this.#changed.get(jobId) ?? Infinity) <= beginning) this.#changed.delete(jobId);
       return true;
     } catch (error) {
       // No run row is written for a start that throws, so this is the only record of why.

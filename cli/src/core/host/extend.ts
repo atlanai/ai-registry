@@ -106,6 +106,18 @@ export interface StepContribution {
   describe?(step: Step, registry: string): string;
   /** Keep the job on its interval when nothing changes, instead of backing off. */
   steady?: boolean;
+  /**
+   * Absolute folders whose changes start the step's job a few seconds later, as well as its
+   * schedule, under the same concurrency cap, pause and failure backoff. The daemon watches each
+   * recursively, waits for a folder that does not exist yet, and follows symlinked folders one
+   * level down. Called on every config change, so keep it synchronous and cheap; return nothing
+   * to watch nothing.
+   *
+   * A change during a run queues one more run, which includes the job's own writes into a
+   * watched folder. So `run` must change nothing, and return quickly, when nothing changed;
+   * watched runs that keep changing nothing are spaced out, up to half an hour apart.
+   */
+  watch?(step: Step, account: Account): readonly string[];
 }
 
 /**

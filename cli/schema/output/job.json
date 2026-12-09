@@ -414,6 +414,10 @@
                 {
                   "const": "startup",
                   "type": "string"
+                },
+                {
+                  "const": "watch",
+                  "type": "string"
                 }
               ]
             },
@@ -647,6 +651,10 @@
                       {
                         "const": "startup",
                         "type": "string"
+                      },
+                      {
+                        "const": "watch",
+                        "type": "string"
                       }
                     ]
                   },
@@ -814,6 +822,10 @@
                     },
                     {
                       "const": "startup",
+                      "type": "string"
+                    },
+                    {
+                      "const": "watch",
                       "type": "string"
                     }
                   ]
@@ -1161,6 +1173,10 @@
                 {
                   "const": "startup",
                   "type": "string"
+                },
+                {
+                  "const": "watch",
+                  "type": "string"
                 }
               ]
             },
@@ -1325,6 +1341,10 @@
                 },
                 {
                   "const": "startup",
+                  "type": "string"
+                },
+                {
+                  "const": "watch",
                   "type": "string"
                 }
               ]

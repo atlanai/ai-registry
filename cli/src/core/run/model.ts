@@ -11,8 +11,13 @@ export function isRunMode(value: string): value is RunMode {
   return (RUN_MODES as readonly string[]).includes(value);
 }
 
-export const RUN_TRIGGERS = ["manual", "schedule", "startup"] as const;
+/** `watch` is a change in a folder one of the job's steps watches. */
+export const RUN_TRIGGERS = ["manual", "schedule", "startup", "watch"] as const;
 export type RunTrigger = (typeof RUN_TRIGGERS)[number];
+
+export function isRunTrigger(value: string): value is RunTrigger {
+  return (RUN_TRIGGERS as readonly string[]).includes(value);
+}
 
 export const RUN_STATES = [
   "queued",

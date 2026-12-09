@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, onTestFinished, vi } from "vitest";
 import { carriedPaths, upstreamFacts } from "#core/console/runs.ts";
-import { RunEventType } from "#core/run/model.ts";
+import { RunEventType, type RunTrigger } from "#core/run/model.ts";
 import { test } from "#test/kit/fixtures.ts";
 import { SqliteRunStore } from "./store.ts";
 import {
@@ -422,7 +422,89 @@ describe("schema versions", () => {
       outcome: "changed",
     });
     expect(store.events("run_1").at(-1)?.kind).toBe("mcp_server");
-    expect(RUN_SCHEMA_VERSION).toBe(3);
+    expect(RUN_SCHEMA_VERSION).toBe(4);
+  });
+
+  test("stores a run a watched folder started, a trigger added after the first layout", async () => {
+    const store = await SqliteRunStore.open(":memory:");
+    onTestFinished(() => store.close());
+    store.create({
+      id: "run_1",
+      jobId: "job_1",
+      accountId: "acc_1",
+      configRevision: 1,
+      mode: "sync",
+      trigger: "watch",
+      requestedAtMs: 100,
+      deadlineAtMs: 1_000,
+    });
+    expect(store.get("run_1")?.trigger).toBe("watch");
+    expect(() =>
+      store.create({
+        id: "run_2",
+        accountId: "acc_1",
+        configRevision: 1,
+        mode: "sync",
+        trigger: "typo" as RunTrigger,
+        requestedAtMs: 100,
+        deadlineAtMs: 1_000,
+      }),
+    ).toThrow(/Unknown run trigger/);
+  });
+
+  test("keeps the history of a file whose triggers the table still checked", async ({ tmp }) => {
+    const path = join(tmp, "aireg.db");
+    const old = new DatabaseSync(path);
+    const checked = RUN_SCHEMA.replace(
+      "trigger TEXT NOT NULL,",
+      "trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'schedule', 'startup')),",
+    );
+    expect(checked).not.toBe(RUN_SCHEMA);
+    old.exec(`PRAGMA journal_mode=WAL; ${checked} PRAGMA user_version=3;`);
+    old.exec(
+      `INSERT INTO runs (id, job_id, account_id, config_revision, mode, trigger, state,
+         requested_at_ms, deadline_at_ms, finished_at_ms)
+       VALUES ('run_old', 'job_1', 'acc_1', 1, 'sync', 'schedule', 'succeeded', 100, 1000, 200);
+       INSERT INTO run_events (run_id, seq, occurred_at_ms, event_type)
+       VALUES ('run_old', 1, 100, 'run.queued');`,
+    );
+    old.close();
+
+    const store = await SqliteRunStore.open(path);
+    try {
+      expect(store.get("run_old")).toMatchObject({ trigger: "schedule", state: "succeeded" });
+      expect(store.events("run_old")).toHaveLength(1);
+      store.create({
+        id: "run_new",
+        jobId: "job_1",
+        accountId: "acc_1",
+        configRevision: 1,
+        mode: "sync",
+        trigger: "watch",
+        requestedAtMs: 300,
+        deadlineAtMs: 1_000,
+      });
+      // The one-live-run-per-job index came back with the table.
+      expect(() =>
+        store.create({
+          id: "run_twin",
+          jobId: "job_1",
+          accountId: "acc_1",
+          configRevision: 1,
+          mode: "sync",
+          trigger: "watch",
+          requestedAtMs: 301,
+          deadlineAtMs: 1_000,
+        }),
+      ).toThrow();
+    } finally {
+      store.close();
+    }
+    expect(pragma(path, "user_version")).toBe(RUN_SCHEMA_VERSION);
+    const reopened = new DatabaseSync(path);
+    const dangling = reopened.prepare("PRAGMA foreign_key_check").all();
+    reopened.close();
+    expect(dangling).toEqual([]);
   });
 
   test("creates only the tables it drops, so an adapter owns its own", () => {
