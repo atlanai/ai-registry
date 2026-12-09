@@ -6,7 +6,11 @@ export const cursor = defineTarget({
   category: "coding-agent",
   roots: { project: ".cursor", user: { default: "~/.cursor" } },
   // `agent`, the CLI's primary name, is too common a name to mean Cursor on its own.
-  detect: { binary: ["cursor", "cursor-agent"], caller: ["CURSOR_AGENT"] },
+  // The CLI sets CURSOR_AGENT; the editor's agent sets only the host role.
+  detect: {
+    binary: ["cursor", "cursor-agent"],
+    caller: ["CURSOR_AGENT", { env: "CURSOR_EXTENSION_HOST_ROLE", equals: "agent-exec" }],
+  },
   reads: {
     skill: ["universal", "cursor", "claude-code", "codex"],
     agent: ["cursor", "claude-code"],

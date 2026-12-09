@@ -10,7 +10,12 @@ export const devin = defineTarget({
     user: { default: "~/.config/devin", env: "XDG_CONFIG_HOME", within: "devin" },
   },
   // `~/.codeium/windsurf` is left out: other skill installers create it too.
-  detect: { binary: ["devin", "devin-desktop"], paths: ["~/.devin"] },
+  // `/opt/.devin` marks the machine a cloud Devin session runs on.
+  detect: {
+    binary: ["devin", "devin-desktop"],
+    paths: ["~/.devin"],
+    caller: [{ path: "/opt/.devin" }],
+  },
   reads: { skill: ["devin", "universal"] },
   kinds: {
     // Its plugins install only through `devin plugins install`, signed in.

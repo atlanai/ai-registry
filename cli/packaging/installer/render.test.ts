@@ -201,6 +201,36 @@ describe.skipIf(process.platform === "win32")("the rendered installer", () => {
     ).not.toBe(0);
   }, 30_000);
 
+  // The release download names the coding agent as usage events do, and nothing else.
+  function userAgentSent(env: Record<string, string>): string {
+    const bin = folder("bin");
+    const args = join(bin, "args");
+    writeFileSync(
+      join(bin, "curl"),
+      ["#!/bin/sh", `printf '%s\\n' "$@" >> "${args}"`, "exit 22", ""].join("\n"),
+    );
+    chmodSync(join(bin, "curl"), 0o755);
+    runSh(render(), { PATH: `${bin}:${process.env.PATH ?? ""}`, ...env });
+    const sent = readFileSync(args, "utf8").split("\n");
+    return sent[sent.indexOf("--user-agent") + 1] ?? "";
+  }
+
+  test("names the coding agent in the download's User-Agent", () => {
+    expect(userAgentSent({})).toBe("aireg-install/1.2.3");
+    expect(userAgentSent({ CLAUDECODE: "1" })).toBe("aireg-install/1.2.3 (agent=claude-code)");
+    expect(userAgentSent({ CLAUDECODE: "1", AGENT: "amp" })).toBe(
+      "aireg-install/1.2.3 (agent=amp)",
+    );
+    expect(userAgentSent({ AI_AGENT: "Claude-Code_2.1.0_agent" })).toBe(
+      "aireg-install/1.2.3 (agent=claude-code)",
+    );
+    expect(userAgentSent({ AI_AGENT: "something-new" })).toBe("aireg-install/1.2.3 (agent=other)");
+    expect(userAgentSent({ HERMES_AGENT: "1", CI: "true" })).toBe(
+      "aireg-install/1.2.3 (agent=hermes-agent; ci)",
+    );
+    expect(userAgentSent({ CLAUDECODE: "1", DO_NOT_TRACK: "1" })).toBe("aireg-install/1.2.3");
+  }, 30_000);
+
   test("removes another release's installer when that install is interrupted", () => {
     const bin = folder("bin");
     const downloads = join(bin, "downloads");

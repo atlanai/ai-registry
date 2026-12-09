@@ -221,9 +221,15 @@ interface Detect {
   paths?: string[] | undefined;
   /** `false` when many repositories hold its project folder anyway, so it proves nothing. */
   projectRoot?: false | undefined;
-  /** Variables that, set, mean this process runs inside it. */
-  caller?: string[] | undefined;
+  /** What, present, means this process runs inside it. */
+  caller?: CallerCheck[] | undefined;
 }
+
+/**
+ * A variable that is set, a variable holding one exact value, or a marker file. The last two
+ * name one agent for certain; a bare variable may be one another agent left set.
+ */
+export type CallerCheck = string | { env: string; equals: string } | { path: string };
 
 /** Profiles of one installation, each installed into as its own target, `<id>:<profile>`. */
 interface Profiles {

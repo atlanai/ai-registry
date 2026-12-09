@@ -10,7 +10,7 @@
 | `AIREG_LOG_LEVEL` | The same as `--log-level`. The option wins when both are set. |
 | `AIREG_GIT_TIMEOUT_MS` | How long a git operation may take, in whole milliseconds, such as `60000`. Defaults to `300000` (five minutes). Any other value is refused. |
 | `AIREG_DISABLE_UPDATE_CHECK` | Any value stops aireg checking for and installing newer versions of itself and of its installed adapters. |
-| `AIREG_DISABLE_TELEMETRY`, `DO_NOT_TRACK` | Any value stops aireg sending usage events. |
+| `AIREG_DISABLE_TELEMETRY`, `DO_NOT_TRACK` | Any value stops aireg sending usage events, and the installer naming the coding agent that runs it. |
 | `AIREG_RELEASE_CHANNEL` | The release channel aireg updates from. Defaults to `stable`, the only channel published. |
 | `AIREG_TOKEN_<NAME>` | A token for the registry named `<NAME>` in capitals, with other characters as `_`, such as `AIREG_TOKEN_ACME_PROD`. How CI signs in. Sent only to the registry of that name the current scope declares: the project's manifest in a project, otherwise your user scope. See [`aireg auth`](auth.md). |
 | `AIREG_NO_MODIFY_PATH` | Any value stops the installer adding aireg to your shell's `PATH`. |
@@ -24,7 +24,7 @@
 | `GEMINI_CLI_HOME` | The folder that holds Gemini CLI's `.gemini` user folder, if not your home folder. |
 | `PI_CODING_AGENT_DIR` | Where Pi keeps its user folder, if not `~/.pi/agent`. |
 | `HERMES_HOME` | Where Hermes Agent keeps its user folder, if not `~/.hermes`. |
-| `AI_AGENT`, `CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_CI`, `CODEX_THREAD_ID`, `CURSOR_AGENT`, `COPILOT_CLI`, `GEMINI_CLI`, `GROK_SESSION_ID`, `PI_CODING_AGENT`, `ANTIGRAVITY_AGENT`, `HERMES_AGENT`, `AUGMENT_AGENT`, `OPENCODE`, `REPL_ID` | Set by a coding agent that runs aireg, which then asks no questions. See [When aireg asks questions](options.md#when-aireg-asks-questions). |
+| `AI_AGENT`, `CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_CI`, `CODEX_THREAD_ID`, `CURSOR_AGENT`, `COPILOT_CLI`, `GEMINI_CLI`, `OPENCODE`, `OPENCODE_CLIENT`, `GROK_SESSION_ID`, `PI_CODING_AGENT`, `HERMES_AGENT`, `ANTIGRAVITY_AGENT`, `AUGMENT_AGENT`, `REPL_ID` | Set by a coding agent that runs aireg, which then asks no questions. So do `CURSOR_EXTENSION_HOST_ROLE` set to `agent-exec` in Cursor's editor, `AGENT` set to `amp` in Amp, and the file `/opt/.devin` on a Devin machine. See [When aireg asks questions](options.md#when-aireg-asks-questions). |
 | `CI` | Any value means a CI service runs aireg. aireg then asks no questions, skips its update check, and the installer offers no skills. |
 | `BROWSER` | The browser `aireg auth login` and the console open a link in, instead of the system default. The first program of a `:`-separated list (`;` on Windows), run with the link as its only argument. |
 | `TERM` | `dumb` turns color and animation off. |
@@ -79,6 +79,8 @@ aireg makes four kinds of request:
 - **To GitHub, for that check.** aireg asks `https://api.github.com/repos/<owner>/<repo>` whether a github.com registry is public, without a token. A private repository, an error or no answer counts as private.
 
 The first command after install prints a notice about usage events on stderr and sends nothing; later commands send. Run `aireg config set telemetry false`, or set `DO_NOT_TRACK=1` or `AIREG_DISABLE_TELEMETRY=1`, to stop usage events and the GitHub check. A build from source sends none.
+
+The installer downloads the release with `User-Agent: aireg-install/<version>`, so the release server can count installs. When a coding agent runs it, it adds the agent, found as above and named as in usage events, and `ci` when `CI` is set, such as `aireg-install/0.1.13 (agent=claude-code; ci)`. It sends nothing else, and only `aireg-install/<version>` with `DO_NOT_TRACK` or `AIREG_DISABLE_TELEMETRY` set.
 
 Set `AIREG_DISABLE_UPDATE_CHECK=1` to stop the update requests, then update with [`aireg self update`](self.md) when you choose. aireg also skips them when `CI` is set. A build from source doesn't check or update itself.
 

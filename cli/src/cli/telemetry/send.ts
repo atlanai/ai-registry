@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { link, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { callingAgent, SIGNALS } from "#cli/prompt/caller.ts";
-import { isCI } from "#core/env.ts";
+import { callingAgent, declaredAgent } from "#cli/prompt/caller.ts";
+import { isCI, present } from "#core/env.ts";
 import { TELEMETRY_ID_FILE } from "#core/product.ts";
 import { ensureHome } from "#core/store/paths.ts";
 import { VERSION } from "#core/version.ts";
@@ -74,19 +74,13 @@ function payloadOf(
   return payload;
 }
 
-const KNOWN_AGENTS = [...new Set(SIGNALS.map((signal) => signal.agent))];
-
-/** `AI_AGENT` is free text, often an ID plus a version, so anything unmatched is only `other`. */
+/** A known name in `AI_AGENT` wins; anything else it holds is only `other`. */
 function agentOf(env: NodeJS.ProcessEnv): string | undefined {
-  const declared = env.AI_AGENT?.trim().toLowerCase() ?? "";
-  const named = KNOWN_AGENTS.find(
-    (id) =>
-      declared === id || (/^[_/@ -]/.test(declared.slice(id.length)) && declared.startsWith(id)),
-  );
+  const named = declaredAgent(env.AI_AGENT);
   if (named !== undefined) return named;
   const signaled = callingAgent({ ...env, AI_AGENT: "" });
   if (signaled !== undefined) return signaled;
-  return declared === "" ? undefined : "other";
+  return present("AI_AGENT", env) ? "other" : undefined;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

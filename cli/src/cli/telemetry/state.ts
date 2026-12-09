@@ -3,7 +3,8 @@ import { envName, present, setting } from "#core/env.ts";
 import { TELEMETRY_PATH } from "#core/product.ts";
 import { stampedOrigin } from "#core/release/stamp.ts";
 
-const OFF_SWITCHES = ["DO_NOT_TRACK", envName("DISABLE_TELEMETRY")];
+/** Variables that, set, stop usage events; the install scripts honor them too. */
+export const OFF_SWITCHES = ["DO_NOT_TRACK", envName("DISABLE_TELEMETRY")];
 
 export type TelemetryState =
   | { on: true; url: string }
