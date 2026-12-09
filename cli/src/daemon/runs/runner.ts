@@ -5,7 +5,7 @@ import { stopGit } from "#adapters/git/api.ts";
 import { expandSteps, orderSteps } from "#core/config/jobs.ts";
 import { type Account, isScopeStep, type Job, type RegistryConfig } from "#core/config/model.ts";
 import { readConfig } from "#core/config/repository.ts";
-import type { StepRunResult } from "#core/host/extend.ts";
+import type { StepContribution, StepRunResult } from "#core/host/extend.ts";
 import { stepContribution, stepOn } from "#core/host/load.ts";
 import { nullLogger } from "#core/log/logger.ts";
 import type { Logger } from "#core/log/model.ts";
@@ -29,7 +29,7 @@ import { noJob, noJobAccount, runningAlready } from "#daemon/rpc/errors.ts";
 import type { SyncExecutionHooks } from "#engine/sync/decide.ts";
 import { executeSync } from "#engine/sync/execute.ts";
 import type { RunScope } from "#engine/sync/narrow.ts";
-import { workOf } from "#engine/sync/work.ts";
+import { type ScopeWork, workOf } from "#engine/sync/work.ts";
 import { CANCELED, classifyFailure, SHUTDOWN, TIMED_OUT } from "./failure.ts";
 
 /** Which terminal state wins when steps disagree. */
@@ -270,8 +270,7 @@ export class SyncRunner {
 
     for (const step of adapters) {
       if (signal.aborted) break;
-      const resolved = await resolveAccount(account, { scope: work.scope, cwd: work.root });
-      const handler = stepOn(resolved.adapter, step.kind) ?? (await stepContribution(step.kind));
+      const handler = await stepHandler(step.kind, account, work);
       if (handler === undefined) {
         throw new Error(
           `No installed adapter runs ${quoted(step.kind)} steps. Install one with \`aireg adapter install\`.`,
@@ -369,6 +368,16 @@ export class SyncRunner {
     });
     this.#emitLast(run.id);
   }
+}
+
+/** The account's own adapter first, so the folders a step watches come from the code that runs it. */
+export async function stepHandler(
+  kind: string,
+  account: Account,
+  { scope, root }: Pick<ScopeWork, "scope" | "root">,
+): Promise<StepContribution | undefined> {
+  const resolved = await resolveAccount(account, { scope, cwd: root });
+  return stepOn(resolved.adapter, kind) ?? (await stepContribution(kind));
 }
 
 /** Leaves out the made-up id, so the same request made twice is recognized as one. */

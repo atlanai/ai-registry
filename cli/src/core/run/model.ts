@@ -11,8 +11,12 @@ export function isRunMode(value: string): value is RunMode {
   return (RUN_MODES as readonly string[]).includes(value);
 }
 
-export const RUN_TRIGGERS = ["manual", "schedule", "startup"] as const;
+export const RUN_TRIGGERS = ["manual", "schedule", "startup", "watch"] as const;
 export type RunTrigger = (typeof RUN_TRIGGERS)[number];
+
+export function isRunTrigger(value: string): value is RunTrigger {
+  return (RUN_TRIGGERS as readonly string[]).includes(value);
+}
 
 export const RUN_STATES = [
   "queued",

@@ -6,7 +6,7 @@ import { emptyLock, type Lock } from "#core/lock.ts";
 import { roots as makeRoots, type Roots, stagingDir } from "#core/store/paths.ts";
 import { lock as lockOf } from "#test/kit/builders/lock.ts";
 import { test } from "#test/kit/fixtures.ts";
-import { recover } from "./journal.ts";
+import { journaledWrites, recover } from "./journal.ts";
 
 let home: string;
 let roots: Roots;
@@ -103,5 +103,22 @@ describe("recover", () => {
       expect(await exists(dir)).toBe(true);
     }
     expect(await exists(roots.applyJournal)).toBe(false);
+  });
+});
+
+describe("journaledWrites", () => {
+  test("is what an install in progress may be writing, as absolute paths", async () => {
+    expect(await journaledWrites(roots)).toEqual([]);
+    const link = resolve(roots.base, ".claude/skills/lint");
+    await journal(["artifacts/copy", link]);
+
+    expect(await journaledWrites(roots)).toEqual([resolve(roots.cwd, "artifacts/copy"), link]);
+  });
+
+  test("refuses a journal it cannot read", async () => {
+    await mkdir(dirname(roots.applyJournal), { recursive: true });
+    await writeFile(roots.applyJournal, JSON.stringify({ writes: [1] }));
+
+    await expect(journaledWrites(roots)).rejects.toThrow(/Invalid apply journal/);
   });
 });

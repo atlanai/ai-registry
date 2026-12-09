@@ -29,8 +29,7 @@ export async function recover(
   lock: Lock,
   env: NodeJS.ProcessEnv,
 ): Promise<Recovered> {
-  const journal = await readJournal(roots.applyJournal);
-  const writes = (journal?.writes ?? []).map((path) => resolve(roots.cwd, path));
+  const writes = await journaledWrites(roots);
   const recovered: Recovered = { removed: [], skipped: [] };
   if (writes.length === 0) return recovered;
 
@@ -67,6 +66,14 @@ export interface Recovered {
   removed: string[];
   /** What it wrote that was left in place, as removing it was not safe, and why. */
   skipped: { path: string; reason: string }[];
+}
+
+/** Paths an install in progress, or a crashed one, may be writing; the lock names them only after. */
+export async function journaledWrites(
+  roots: Pick<Roots, "cwd" | "applyJournal">,
+): Promise<string[]> {
+  const journal = await readJournal(roots.applyJournal);
+  return (journal?.writes ?? []).map((path) => resolve(roots.cwd, path));
 }
 
 async function readJournal(path: string): Promise<Journal | undefined> {

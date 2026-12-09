@@ -9,6 +9,7 @@ import { isMissing } from "#core/fs/path.ts";
 import { DATABASE_FILE } from "#core/product.ts";
 import {
   EMPTY_RUN_COUNTS,
+  isRunTrigger,
   type RunCounts,
   RunErrorCode,
   type RunEvent,
@@ -34,6 +35,8 @@ import {
   RUN_SCHEMA,
   RUN_SCHEMA_VERSION,
   RUN_TABLES,
+  RUNS_INDEXES,
+  runsTable,
   WAL_SIZE_LIMIT,
 } from "./store-schema.ts";
 
@@ -91,6 +94,12 @@ export class SqliteRunStore implements RunStore {
   }
 
   create(input: CreateRun): RunRecord {
+    // The table does not check it, so a typo would otherwise reach history unnoticed.
+    if (!isRunTrigger(input.trigger)) {
+      throw new AiregError(`Unknown run trigger ${quoted(input.trigger)}.`, {
+        code: ErrorCode.Invalid,
+      });
+    }
     return this.#transaction(() => {
       this.#prepare(
         `INSERT INTO runs (
@@ -500,6 +509,49 @@ async function prepare(database: DatabaseSync, path: string, onDisk: boolean): P
     database.exec(
       `BEGIN IMMEDIATE; ${drops} ${RUN_SCHEMA} PRAGMA user_version=${RUN_SCHEMA_VERSION}; COMMIT;`,
     );
+    return;
+  }
+  if (checksTriggers(database)) widenRuns(database);
+}
+
+/** Read from the table itself: a new version number would make an older aireg drop the history. */
+function checksTriggers(database: DatabaseSync): boolean {
+  const row = database
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runs'")
+    .get() as { sql?: string } | undefined;
+  return /\btrigger\s+TEXT\s+NOT\s+NULL\s+CHECK\b/i.test(row?.sql ?? "");
+}
+
+/** SQLite's documented table rebuild: foreign keys off, so dropping `runs` keeps its events. */
+function widenRuns(database: DatabaseSync): void {
+  database.exec("PRAGMA foreign_keys=OFF;");
+  try {
+    database.exec("BEGIN IMMEDIATE;");
+    // Another process may have widened it between the first look and this lock.
+    if (checksTriggers(database)) {
+      database.exec(
+        `${runsTable("runs_widened")}
+         INSERT INTO runs_widened SELECT * FROM runs; DROP TABLE runs;
+         ALTER TABLE runs_widened RENAME TO runs; ${RUNS_INDEXES}`,
+      );
+      if (database.prepare("PRAGMA foreign_key_check").all().length > 0) {
+        throw new AiregError("Run history has events whose run is missing.", {
+          code: ErrorCode.Integrity,
+        });
+      }
+    }
+    database.exec("COMMIT;");
+  } catch (error) {
+    if (database.isTransaction) {
+      try {
+        database.exec("ROLLBACK;");
+      } catch {
+        // Keep the original error.
+      }
+    }
+    throw error;
+  } finally {
+    database.exec("PRAGMA foreign_keys=ON;");
   }
 }
 

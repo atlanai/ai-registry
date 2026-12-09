@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, onTestFinished, vi } from "vitest";
 import { carriedPaths, upstreamFacts } from "#core/console/runs.ts";
-import { RunEventType } from "#core/run/model.ts";
+import { RunEventType, type RunTrigger } from "#core/run/model.ts";
 import { test } from "#test/kit/fixtures.ts";
 import { SqliteRunStore } from "./store.ts";
 import {
@@ -423,6 +423,159 @@ describe("schema versions", () => {
     });
     expect(store.events("run_1").at(-1)?.kind).toBe("mcp_server");
     expect(RUN_SCHEMA_VERSION).toBe(3);
+  });
+
+  test("stores a watch run and refuses an unknown trigger", async () => {
+    const store = await SqliteRunStore.open(":memory:");
+    onTestFinished(() => store.close());
+    store.create({
+      id: "run_1",
+      jobId: "job_1",
+      accountId: "acc_1",
+      configRevision: 1,
+      mode: "sync",
+      trigger: "watch",
+      requestedAtMs: 100,
+      deadlineAtMs: 1_000,
+    });
+    expect(store.get("run_1")?.trigger).toBe("watch");
+    expect(() =>
+      store.create({
+        id: "run_2",
+        accountId: "acc_1",
+        configRevision: 1,
+        mode: "sync",
+        trigger: "typo" as RunTrigger,
+        requestedAtMs: 100,
+        deadlineAtMs: 1_000,
+      }),
+    ).toThrow(/Unknown run trigger/);
+  });
+
+  /** A history written before triggers were checked in code: its table still checks them. */
+  function checkedHistory(path: string): void {
+    const old = new DatabaseSync(path);
+    const checked = RUN_SCHEMA.replace(
+      "trigger TEXT NOT NULL,",
+      "trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'schedule', 'startup')),",
+    );
+    expect(checked).not.toBe(RUN_SCHEMA);
+    old.exec(`PRAGMA journal_mode=WAL; ${checked} PRAGMA user_version=3;`);
+    old.exec(
+      `INSERT INTO runs (id, job_id, account_id, config_revision, mode, trigger, state,
+         requested_at_ms, deadline_at_ms, finished_at_ms)
+       VALUES ('run_old', 'job_1', 'acc_1', 1, 'sync', 'schedule', 'succeeded', 100, 1000, 200);
+       INSERT INTO run_events (run_id, seq, occurred_at_ms, event_type)
+       VALUES ('run_old', 1, 100, 'run.queued');`,
+    );
+    old.close();
+  }
+
+  function runsTableOf(path: string): { sql: string; rootpage: number } {
+    const database = new DatabaseSync(path);
+    try {
+      return database
+        .prepare("SELECT sql, rootpage FROM sqlite_master WHERE type = 'table' AND name = 'runs'")
+        .get() as { sql: string; rootpage: number };
+    } finally {
+      database.close();
+    }
+  }
+
+  test("widens a history whose table checks triggers, keeping its rows and version", async ({
+    tmp,
+  }) => {
+    const path = join(tmp, "aireg.db");
+    checkedHistory(path);
+
+    const store = await SqliteRunStore.open(path);
+    try {
+      expect(store.get("run_old")).toMatchObject({ trigger: "schedule", state: "succeeded" });
+      expect(store.events("run_old")).toHaveLength(1);
+      store.create({
+        id: "run_new",
+        jobId: "job_1",
+        accountId: "acc_1",
+        configRevision: 1,
+        mode: "sync",
+        trigger: "watch",
+        requestedAtMs: 300,
+        deadlineAtMs: 1_000,
+      });
+      // The one-live-run-per-job index came back with the table.
+      expect(() =>
+        store.create({
+          id: "run_twin",
+          jobId: "job_1",
+          accountId: "acc_1",
+          configRevision: 1,
+          mode: "sync",
+          trigger: "watch",
+          requestedAtMs: 301,
+          deadlineAtMs: 1_000,
+        }),
+      ).toThrow();
+    } finally {
+      store.close();
+    }
+    // Any other version makes an older aireg drop the whole history.
+    expect(pragma(path, "user_version")).toBe(3);
+    expect(runsTableOf(path).sql).not.toMatch(/CHECK \(trigger/);
+    const reopened = new DatabaseSync(path);
+    const dangling = reopened.prepare("PRAGMA foreign_key_check").all();
+    reopened.close();
+    expect(dangling).toEqual([]);
+  });
+
+  test("leaves a widened history alone when opened again", async ({ tmp }) => {
+    const path = join(tmp, "aireg.db");
+    checkedHistory(path);
+    (await SqliteRunStore.open(path)).close();
+    const widened = runsTableOf(path);
+
+    (await SqliteRunStore.open(path)).close();
+
+    expect(runsTableOf(path)).toEqual(widened);
+  });
+
+  test("is still a history an older aireg reads and writes, watch runs included", async ({
+    tmp,
+  }) => {
+    const path = join(tmp, "aireg.db");
+    checkedHistory(path);
+    const store = await SqliteRunStore.open(path);
+    store.create({
+      id: "run_watch",
+      jobId: "job_2",
+      accountId: "acc_1",
+      configRevision: 1,
+      mode: "sync",
+      trigger: "watch",
+      requestedAtMs: 300,
+      deadlineAtMs: 1_000,
+    });
+    store.close();
+
+    // An older aireg keeps a file only at the version it knows, then writes as it always has.
+    const older = new DatabaseSync(path);
+    try {
+      const version = (older.prepare("PRAGMA user_version").get() as { user_version: number })
+        .user_version;
+      expect(version).toBe(3);
+      older.exec(
+        `INSERT INTO runs (id, job_id, account_id, config_revision, mode, trigger, state,
+           requested_at_ms, deadline_at_ms)
+         VALUES ('run_older', 'job_3', 'acc_1', 1, 'sync', 'schedule', 'queued', 400, 1000);`,
+      );
+      const ids = older.prepare("SELECT id, trigger FROM runs ORDER BY id").all();
+      expect(ids).toEqual([
+        { id: "run_old", trigger: "schedule" },
+        { id: "run_older", trigger: "schedule" },
+        { id: "run_watch", trigger: "watch" },
+      ]);
+    } finally {
+      older.close();
+    }
   });
 
   test("creates only the tables it drops, so an adapter owns its own", () => {

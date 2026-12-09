@@ -106,6 +106,11 @@ export interface StepContribution {
   describe?(step: Step, registry: string): string;
   /** Keep the job on its interval when nothing changes, instead of backing off. */
   steady?: boolean;
+  /**
+   * Absolute folders whose changes also start the job, under the same cap, pause and backoff.
+   * Called on every config change, so keep it cheap; `run` must write nothing when nothing changed.
+   */
+  watch?(step: Step, account: Account): readonly string[];
 }
 
 /**
