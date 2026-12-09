@@ -57,6 +57,9 @@ export const RELEASE_ADAPTER_FILE = "adapter.mjs";
 /** What an installed adapter is saved as, under `adapters/<id>/<version>/`. */
 export const ADAPTER_MODULE_FILE = "adapter.mjs";
 
+/** The User-Agent product an install script downloads a release as, which the release server counts installs by. */
+export const INSTALLER_USER_AGENT = `${NAME}-install`;
+
 /** The git tag a release is made under, as the release workflow writes it. */
 export function releaseTag(version: string): string {
   return `${NAME}-v${version}`;

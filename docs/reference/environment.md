@@ -10,7 +10,7 @@
 | `AIREG_LOG_LEVEL` | The same as `--log-level`. The option wins when both are set. |
 | `AIREG_GIT_TIMEOUT_MS` | How long a git operation may take, in whole milliseconds, such as `60000`. Defaults to `300000` (five minutes). Any other value is refused. |
 | `AIREG_DISABLE_UPDATE_CHECK` | Any value stops aireg checking for and installing newer versions of itself and of its installed adapters. |
-| `AIREG_DISABLE_TELEMETRY`, `DO_NOT_TRACK` | Any value stops aireg sending usage events. |
+| `AIREG_DISABLE_TELEMETRY`, `DO_NOT_TRACK` | Any value stops aireg sending usage events, and the installer naming the coding agent that runs it. |
 | `AIREG_RELEASE_CHANNEL` | The release channel aireg updates from. Defaults to `stable`, the only channel published. |
 | `AIREG_TOKEN_<NAME>` | A token for the registry named `<NAME>` in capitals, with other characters as `_`, such as `AIREG_TOKEN_ACME_PROD`. How CI signs in. Sent only to the registry of that name the current scope declares: the project's manifest in a project, otherwise your user scope. See [`aireg auth`](auth.md). |
 | `AIREG_NO_MODIFY_PATH` | Any value stops the installer adding aireg to your shell's `PATH`. |
@@ -80,7 +80,7 @@ aireg makes four kinds of request:
 
 The first command after install prints a notice about usage events on stderr and sends nothing; later commands send. Run `aireg config set telemetry false`, or set `DO_NOT_TRACK=1` or `AIREG_DISABLE_TELEMETRY=1`, to stop usage events and the GitHub check. A build from source sends none.
 
-The macOS and Linux installer downloads the release with `User-Agent: aireg-install/<version>`. It adds `agent=<name>` when a coding agent runs it, from the agent variables above, and `ci=1` when `CI` is set. It sends nothing else. With `DO_NOT_TRACK` or `AIREG_DISABLE_TELEMETRY` set, it sends curl's own `User-Agent` instead.
+The installer downloads the release with `User-Agent: aireg-install/<version>`, so the release server can count installs. When a coding agent runs it, it adds the agent, found as above and named as in usage events, and `ci` when `CI` is set, such as `aireg-install/0.1.13 (agent=claude-code; ci)`. It sends nothing else, and only `aireg-install/<version>` with `DO_NOT_TRACK` or `AIREG_DISABLE_TELEMETRY` set.
 
 Set `AIREG_DISABLE_UPDATE_CHECK=1` to stop the update requests, then update with [`aireg self update`](self.md) when you choose. aireg also skips them when `CI` is set. A build from source doesn't check or update itself.
 

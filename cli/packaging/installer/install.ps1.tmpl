@@ -24,6 +24,42 @@ if ($PSVersionTable.PSEdition -ne 'Core') {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 }
 
+function Get-EnvValue([string] $Variable) {
+  return ([string][Environment]::GetEnvironmentVariable($Variable)).Trim()
+}
+
+# Non-blank, as aireg reads these variables.
+function Test-Set([string] $Variable) {
+  return [bool](Get-EnvValue $Variable)
+}
+
+# The coding agent running this installer, named and found as aireg's usage events do it.
+# Empty when a person runs it in their own session.
+function Get-CallerAgent {
+  $declared = (Get-EnvValue 'AI_AGENT').ToLowerInvariant()
+  foreach ($id in @({{DeclaredAgents}})) {
+    if ($declared -ceq $id) { return $id }
+    if ($declared.Length -gt $id.Length -and $declared.StartsWith($id, [StringComparison]::Ordinal) -and
+      '{{DeclaredSeparators}}'.Contains([string]$declared[$id.Length])) { return $id }
+  }
+{{AgentChecks}}
+  if ($declared) { return 'other' }
+  return ''
+}
+
+# The release server counts installs by this. Unless usage events are off, it also names the
+# coding agent running the installer and CI, and nothing else.
+function Get-DownloadUserAgent {
+  $userAgent = "{{InstallerUserAgent}}/$Version"
+  if ({{TelemetryOff}}) { return $userAgent }
+  $details = @()
+  $agent = Get-CallerAgent
+  if ($agent) { $details += "agent=$agent" }
+  if (Test-Set 'CI') { $details += 'ci' }
+  if ($details.Count -gt 0) { $userAgent += " ($($details -join '; '))" }
+  return $userAgent
+}
+
 # Another release installs through its own installer, which pins that release's digests.
 # Only SemVer's characters pass, so the version stays one path segment.
 function Install-Release([string] $Want) {
@@ -90,7 +126,7 @@ try {
 try {
   Write-Host "Downloading $Name $Version for windows/$arch from $Origin..."
   $binary = Join-Path $stageDir "$Name.exe"
-  Invoke-WebRequest -UseBasicParsing -Uri "{{ArtifactBase}}/$Name-windows-$arch.exe" -OutFile $binary
+  Invoke-WebRequest -UseBasicParsing -UserAgent (Get-DownloadUserAgent) -Uri "{{ArtifactBase}}/$Name-windows-$arch.exe" -OutFile $binary
   $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $binary).Hash.ToLowerInvariant()
   if ($actual -ne $expected) {
     Fail "checksum mismatch for $Name-windows-$arch.exe"

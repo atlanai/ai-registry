@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CHECKS, DECLARED_SEPARATORS, KNOWN_AGENTS } from "#cli/prompt/caller.ts";
+import { OFF_SWITCHES } from "#cli/telemetry/state.ts";
 import { envName } from "#core/env.ts";
-import { HOME_DIR, NAME } from "#core/product.ts";
+import { HOME_DIR, INSTALLER_USER_AGENT, NAME } from "#core/product.ts";
 import type { ReleasePlatform } from "#core/release/platform.ts";
+import type { CallerCheck } from "#core/target/contract.ts";
 import { TARGETS } from "#packaging/targets.ts";
 import { artifactBaseUrl, artifactsUrl, installerOrigin } from "./origin.ts";
 
@@ -78,10 +81,77 @@ function installerValues(config: InstallerConfig, windows: boolean): Record<stri
   return values;
 }
 
+// Only these reach a script, unquoted or inside quotes.
+const SAFE = {
+  agent: /^[a-z0-9-]+$/,
+  variable: /^[A-Z_][A-Z0-9_]*$/,
+  value: /^[a-z0-9._-]+$/,
+  path: /^\/[A-Za-z0-9._/-]+$/,
+  separator: /^[_/@ -]$/,
+};
+
+function safe(kind: keyof typeof SAFE, value: string): string {
+  if (!SAFE[kind].test(value)) throw new Error(`installer cannot carry the ${kind} ${value}`);
+  return value;
+}
+
+function shellTest(check: CallerCheck): string {
+  if (typeof check === "string") return `has "\${${safe("variable", check)}:-}"`;
+  if ("path" in check) return `[ -e ${safe("path", check.path)} ]`;
+  return `[ "$(trimmed "\${${safe("variable", check.env)}:-}")" = ${safe("value", check.equals)} ]`;
+}
+
+function powershellTest(check: CallerCheck): string {
+  if (typeof check === "string") return `Test-Set '${safe("variable", check)}'`;
+  if ("path" in check) return `Test-Path -LiteralPath '${safe("path", check.path)}'`;
+  return `(Get-EnvValue '${safe("variable", check.env)}') -ceq '${safe("value", check.equals)}'`;
+}
+
+/** The agent checks as sh, in the order aireg tries them, so both name the same agent. */
+function shellAgentValues(): Record<string, string> {
+  const declared = KNOWN_AGENTS.map((id) => {
+    const patterns = [`"${safe("agent", id)}"`].concat(
+      DECLARED_SEPARATORS.map((separator) => `"${id}${safe("separator", separator)}"*`),
+    );
+    return `    ${patterns.join("|")}) echo ${id}; return ;;`;
+  });
+  const checks = CHECKS.map(
+    ({ agent, check }) => `  if ${shellTest(check)}; then echo ${safe("agent", agent)}; return; fi`,
+  );
+  return {
+    InstallerUserAgent: INSTALLER_USER_AGENT,
+    DeclaredAgents: declared.join("\n"),
+    AgentChecks: checks.join("\n"),
+    TelemetryOff: OFF_SWITCHES.map((name) => shellTest(name)).join(" || "),
+  };
+}
+
+/** The same checks as PowerShell. */
+function powershellAgentValues(): Record<string, string> {
+  const checks = CHECKS.map(
+    ({ agent, check }) => `  if (${powershellTest(check)}) { return '${safe("agent", agent)}' }`,
+  );
+  return {
+    InstallerUserAgent: INSTALLER_USER_AGENT,
+    DeclaredAgents: KNOWN_AGENTS.map((id) => `'${safe("agent", id)}'`).join(", "),
+    DeclaredSeparators: DECLARED_SEPARATORS.map((separator) => safe("separator", separator)).join(
+      "",
+    ),
+    AgentChecks: checks.join("\n"),
+    TelemetryOff: OFF_SWITCHES.map((name) => `(${powershellTest(name)})`).join(" -or "),
+  };
+}
+
 export function renderInstaller(config: InstallerConfig): string {
-  return renderTemplate(readFileSync(SH_TEMPLATE, "utf8"), installerValues(config, false));
+  return renderTemplate(readFileSync(SH_TEMPLATE, "utf8"), {
+    ...installerValues(config, false),
+    ...shellAgentValues(),
+  });
 }
 
 export function renderWindowsInstaller(config: InstallerConfig): string {
-  return renderTemplate(readFileSync(POWERSHELL_TEMPLATE, "utf8"), installerValues(config, true));
+  return renderTemplate(readFileSync(POWERSHELL_TEMPLATE, "utf8"), {
+    ...installerValues(config, true),
+    ...powershellAgentValues(),
+  });
 }
