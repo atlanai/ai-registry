@@ -50,7 +50,7 @@ describe.each([
     await settle();
 
     // The scheduler does this every tick; a watch may never report the folder going.
-    const ticks = setInterval(() => watcher.check(), 100);
+    const ticks = setInterval(() => void watcher.check(), 100);
     onTestFinished(() => clearInterval(ticks));
     await rename(skills, join(tmp, "old"));
     await mkdir(skills);

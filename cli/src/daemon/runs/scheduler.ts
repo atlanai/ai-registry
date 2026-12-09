@@ -91,7 +91,7 @@ export class JobScheduler {
         this.#forgetGone(new Set(config.jobs.map(({ id }) => id)));
         void this.#watcher.sync(config);
       }
-      this.#watcher.check();
+      void this.#watcher.check();
       for (const id of this.#changed.keys()) {
         const job = config.jobs.find((entry) => entry.id === id);
         if (config.paused || job?.schedule.enabled !== true) this.#changed.delete(id);

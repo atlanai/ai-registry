@@ -22,6 +22,8 @@ export const SETTLE_MS = 500;
 const RETRY_FLOOR_MS = 60_000;
 const RETRY_CEILING_MS = 30 * 60_000;
 const RECHECK_MS = 100;
+/** Symlinked folders are rescanned this often even without an event, as a re-point reports none. */
+export const LINK_RESCAN_MS = 60_000;
 
 const NOISE = [/^\.DS_Store$/, /^Thumbs\.db$/i, /^\.#/, /~$/, /\.sw[a-px]$/, /^4913$/, /\.tmp$/i];
 
@@ -224,8 +226,7 @@ function inProjectStore(path: string): boolean {
   return parts.some((part, at) => part === SCOPE_DIR && parts[at + 1] === "artifacts");
 }
 
-async function linkedFolders(path: string): Promise<Linked[]> {
-  const own = await ownFolders();
+async function linkedFolders(path: string, own: readonly string[]): Promise<Linked[]> {
   const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
   const targets = await Promise.all(
     entries
@@ -254,6 +255,8 @@ interface FolderHooks {
   /** Whether one fs.watch may cover a whole tree. */
   recursive: boolean;
   changed: () => void;
+  /** aireg's own folders, read once per config change rather than per tick. */
+  own: () => readonly string[];
   log: Logger;
   warn: Warn;
 }
@@ -266,6 +269,9 @@ class Folder {
   #identity: string | undefined;
   #links = "";
   #armedAtMs = 0;
+  #linksAtMs = 0;
+  /** A top-level event may have added or re-pointed a symlinked folder. */
+  #linksStale = false;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #recheck: ReturnType<typeof setTimeout> | undefined;
   #recheckForce = false;
@@ -284,7 +290,8 @@ class Folder {
   async arm(report = false): Promise<void> {
     const generation = this.#reset();
     const found = await locate(this.#path);
-    const links = found.real === undefined ? [] : await linkedFolders(found.real);
+    const links =
+      found.real === undefined ? [] : await linkedFolders(found.real, this.#hooks.own());
     if (generation !== this.#generation) return;
     const { at, real } = found;
     try {
@@ -308,12 +315,13 @@ class Folder {
     this.#identity = found.identity;
     this.#links = linksKey(links);
     this.#armedAtMs = performance.now();
+    this.#linksAtMs = this.#armedAtMs;
     if (report) this.#hooks.changed();
   }
 
   /** Cheap enough for every tick: catches a replaced folder or link that no watch reported. */
-  check(): void {
-    void this.#verify(false);
+  check(): Promise<void> {
+    return this.#verify(false);
   }
 
   close(): void {
@@ -345,9 +353,9 @@ class Folder {
     const generation = this.#generation;
     try {
       const found = await locate(this.#path);
-      const links = found.real === undefined ? "" : linksKey(await linkedFolders(found.real));
+      const links = await this.#linksNow(found.real, force);
       if (generation !== this.#generation) return;
-      if (force || found.identity !== armed || links !== this.#links) {
+      if (force || found.identity !== armed || (links !== undefined && links !== this.#links)) {
         await this.arm(force || !(isWaiting(found.identity) && isWaiting(armed)));
       } else if (performance.now() - this.#armedAtMs >= RETRY_FLOOR_MS) {
         this.#failures = 0;
@@ -360,8 +368,18 @@ class Folder {
     }
   }
 
+  /** Undefined when the links are not due a rescan, which is most ticks. */
+  async #linksNow(real: string | undefined, force: boolean): Promise<string | undefined> {
+    const due = force || this.#linksStale || performance.now() - this.#linksAtMs >= LINK_RESCAN_MS;
+    if (!due) return undefined;
+    this.#linksStale = false;
+    this.#linksAtMs = performance.now();
+    return real === undefined ? "" : linksKey(await linkedFolders(real, this.#hooks.own()));
+  }
+
   #later(force: boolean): void {
     this.#recheckForce ||= force;
+    this.#linksStale = true;
     if (this.#recheck !== undefined) return;
     this.#recheck = setTimeout(() => {
       const forced = this.#recheckForce;
@@ -478,6 +496,7 @@ export class JobWatcher {
   readonly #jobs = new Map<string, readonly string[]>();
   readonly #bursts = new Map<string, Burst>();
   readonly #warned = new Set<string>();
+  #own: readonly string[] = [];
   #applying: Promise<void> = Promise.resolve();
   #stopped = false;
 
@@ -505,8 +524,8 @@ export class JobWatcher {
     return this.#applying;
   }
 
-  check(): void {
-    for (const folder of this.#folders.values()) folder.check();
+  async check(): Promise<void> {
+    await Promise.all([...this.#folders.values()].map((folder) => folder.check()));
   }
 
   stop(): void {
@@ -521,6 +540,7 @@ export class JobWatcher {
   };
 
   async #apply(config: RegistryConfig): Promise<void> {
+    this.#own = await ownFolders();
     const wanted = new Map<string, readonly string[]>();
     for (const job of config.paused ? [] : config.jobs) {
       const account = config.accounts.find(({ id }) => id === job.account);
@@ -544,6 +564,7 @@ export class JobWatcher {
             recursive: this.#recursive,
             log: this.#log,
             warn: this.#warn,
+            own: () => this.#own,
             changed: () => this.#settle(path),
           });
           this.#folders.set(path, folder);

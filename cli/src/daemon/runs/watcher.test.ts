@@ -8,6 +8,7 @@ import { cacheDir, roots } from "#core/store/paths.ts";
 import { homeTest as test } from "#test/kit/fixtures.ts";
 import {
   JobWatcher,
+  LINK_RESCAN_MS,
   MAX_WAIT_MS,
   QUIET_MS,
   SETTLE_MS,
@@ -205,14 +206,14 @@ describe("JobWatcher", () => {
     await mkdir(skills);
     const { watcher, changed, open, opened } = setup({ job_a: [skills] });
     await watcher.sync(config([job("job_a")]));
-    watcher.check();
+    await watcher.check();
     await new Promise((resolve) => setImmediate(resolve));
     expect(opened).toHaveLength(1);
 
     // Moved aside rather than deleted, so the new folder cannot reuse its inode.
     await rename(skills, join(tmp, "old"));
     await mkdir(skills);
-    watcher.check();
+    await watcher.check();
 
     await vi.waitFor(() => expect(opened).toHaveLength(2));
     expect(opened[0]?.closed).toBe(true);
@@ -256,13 +257,14 @@ describe("JobWatcher", () => {
     expect(warn).not.toHaveBeenCalled();
 
     await mkdir(skills);
-    watcher.check();
+    await watcher.check();
     const real = await realpath(skills);
     await vi.waitFor(() => expect(open()).toMatchObject([{ path: real, recursive: true }]));
     watcher.stop();
   });
 
   test("watches a linked folder again once its target is replaced", async ({ tmp }) => {
+    vi.useFakeTimers(FAKE_TIMERS);
     const skills = join(tmp, "skills");
     const elsewhere = join(tmp, "elsewhere");
     await mkdir(skills);
@@ -275,10 +277,39 @@ describe("JobWatcher", () => {
 
     await rename(elsewhere, join(tmp, "old"));
     await mkdir(elsewhere);
-    watcher.check();
+    await watcher.check();
+    expect(first?.closed).toBe(false);
 
+    await vi.advanceTimersByTimeAsync(LINK_RESCAN_MS);
+    await watcher.check();
     await vi.waitFor(() => expect(first?.closed).toBe(true));
     await vi.waitFor(() => expect(open().map(({ path }) => path)).toContain(target));
+    watcher.stop();
+  });
+
+  test("follows a link re-pointed without any event within the rescan period", async ({ tmp }) => {
+    vi.useFakeTimers(FAKE_TIMERS);
+    const skills = join(tmp, "skills");
+    const one = join(tmp, "one");
+    const two = join(tmp, "two");
+    await Promise.all([mkdir(skills), mkdir(one), mkdir(two)]);
+    await symlink(one, join(skills, "linked"), "junction");
+    const { watcher, open } = setup({ job_a: [skills] });
+    await watcher.sync(config([job("job_a")]));
+    const paths = () => open().map(({ path }) => path);
+    const [realOne, realTwo] = [await realpath(one), await realpath(two)];
+    expect(paths()).toContain(realOne);
+
+    await rm(join(skills, "linked"));
+    await symlink(two, join(skills, "linked"), "junction");
+    await vi.advanceTimersByTimeAsync(LINK_RESCAN_MS - 1_000);
+    await watcher.check();
+    expect(paths()).toContain(realOne);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await watcher.check();
+    await vi.waitFor(() => expect(paths()).toContain(realTwo));
+    expect(paths()).not.toContain(realOne);
     watcher.stop();
   });
 
