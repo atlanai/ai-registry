@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { SIGNALS } from "#cli/prompt/caller.ts";
+import { CHECKS, checkedVariable } from "#cli/prompt/caller.ts";
 import { envName } from "#core/env.ts";
 import { HOME_DIR } from "#core/product.ts";
 import { SCOPE_DIR } from "#core/store/paths.ts";
@@ -14,7 +14,7 @@ export const HOST_ENV: readonly string[] = [
       ...(typeof target.detect === "object" ? (target.detect.env ?? []) : []),
     ]),
     "AI_AGENT",
-    ...SIGNALS.flatMap((signal) => signal.env),
+    ...CHECKS.flatMap(({ check }) => checkedVariable(check) ?? []),
   ]),
 ];
 

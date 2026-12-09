@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import type { CallerCheck } from "#core/target/contract.ts";
 import { CALLER_SIGNALS } from "#core/target/detect.ts";
 import { BUILTIN_TARGETS } from "#targets/index.ts";
-import { blocker, callingAgent, explain, SIGNALS } from "./caller.ts";
+import { blocker, CHECKS, callingAgent, checkedVariable, explain, SIGNALS } from "./caller.ts";
 
 const DOCS = readFileSync(
   new URL("../../../../docs/reference/environment.md", import.meta.url),
@@ -14,6 +15,13 @@ const CALLERS = BUILTIN_TARGETS.flatMap((target) =>
     ? []
     : [[target.id, target.detect.caller] as const],
 );
+
+/** An environment, and the files that exist, that satisfy one check alone. */
+function triggering(check: CallerCheck): [NodeJS.ProcessEnv, (path: string) => boolean] {
+  if (typeof check === "string") return [{ [check]: "1" }, () => false];
+  if ("env" in check) return [{ [check.env]: check.equals }, () => false];
+  return [{}, (path) => path === check.path];
+}
 
 const human = { json: false, yes: false, isTTY: true, env: {} as NodeJS.ProcessEnv };
 
@@ -32,6 +40,14 @@ describe("callingAgent", () => {
     expect(callingAgent({ CODEX_THREAD_ID: "abc" })).toBe("codex");
     expect(callingAgent({ COPILOT_CLI: "1" })).toBe("github-copilot");
     expect(callingAgent({ REPL_ID: "abc" })).toBe("replit");
+    expect(callingAgent({ CURSOR_EXTENSION_HOST_ROLE: "agent-exec" })).toBe("cursor");
+    expect(callingAgent({ OPENCODE_CLIENT: "cli" })).toBe("opencode");
+    expect(callingAgent({}, (path) => path === "/opt/.devin")).toBe("devin");
+  });
+
+  test("reads an agent's own value before a variable another agent left set", () => {
+    expect(callingAgent({ CLAUDECODE: "1", AGENT: "amp" })).toBe("amp");
+    expect(callingAgent({ CURSOR_EXTENSION_HOST_ROLE: "user" })).toBeUndefined();
   });
 
   test("takes no variable the agent does not set", () => {
@@ -44,9 +60,9 @@ describe("callingAgent", () => {
   });
 
   test.each(CALLERS)("takes %s's variables from its target definition alone", (agent, env) => {
-    expect(CALLER_SIGNALS).toContainEqual({ agent, env });
+    expect(CALLER_SIGNALS).toContainEqual({ agent, checks: env });
     expect(SIGNALS.filter((signal) => signal.agent === agent)).toHaveLength(1);
-    for (const variable of env) expect(callingAgent({ [variable]: "1" })).toBe(agent);
+    for (const check of env) expect(callingAgent(...triggering(check))).toBe(agent);
   });
 
   test("ignores a variable that is set but empty", () => {
@@ -87,7 +103,7 @@ describe("explain", () => {
 });
 
 describe("the environment reference", () => {
-  test.each(["AI_AGENT", "CI", ...SIGNALS.flatMap((signal) => signal.env)])(
+  test.each(["AI_AGENT", "CI", ...CHECKS.flatMap(({ check }) => checkedVariable(check) ?? [])])(
     "documents %s",
     (name) => {
       expect(DOCS).toContain(`\`${name}\``);

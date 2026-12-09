@@ -8,7 +8,11 @@ export const opencode = defineTarget({
     project: ".opencode",
     user: { default: "~/.config/opencode", env: "XDG_CONFIG_HOME", within: "opencode" },
   },
-  detect: { env: ["OPENCODE_CONFIG_DIR"], binary: ["opencode"], caller: ["OPENCODE"] },
+  detect: {
+    env: ["OPENCODE_CONFIG_DIR"],
+    binary: ["opencode"],
+    caller: ["OPENCODE", "OPENCODE_CLIENT"],
+  },
   reads: { skill: ["universal", "opencode", "claude-code"] },
   kinds: {
     // Its plugins are code it runs, which a registry's plugin never is.

@@ -5,15 +5,15 @@ import { present } from "#core/env.ts";
 import { expandUserPath } from "#core/fs/path.ts";
 import type { Where } from "#core/store/paths.ts";
 import { BUILTIN_TARGETS } from "#targets/index.ts";
-import type { Target, Targets } from "./contract.ts";
+import type { CallerCheck, Target, Targets } from "./contract.ts";
 import { names } from "./ids.ts";
 
-/** Variables that name the coding agent running this process, in the order they are checked. */
-export const CALLER_SIGNALS: readonly { agent: string; env: readonly string[] }[] =
+/** What names the coding agent running this process, per target. */
+export const CALLER_SIGNALS: readonly { agent: string; checks: readonly CallerCheck[] }[] =
   BUILTIN_TARGETS.flatMap((target) =>
     target.detect === "never" || target.detect?.caller === undefined
       ? []
-      : [{ agent: target.id, env: target.detect.caller }],
+      : [{ agent: target.id, checks: target.detect.caller }],
   );
 
 export type DetectionRule = "env" | "binary" | "project" | "user";

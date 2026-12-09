@@ -24,7 +24,7 @@
 | `GEMINI_CLI_HOME` | The folder that holds Gemini CLI's `.gemini` user folder, if not your home folder. |
 | `PI_CODING_AGENT_DIR` | Where Pi keeps its user folder, if not `~/.pi/agent`. |
 | `HERMES_HOME` | Where Hermes Agent keeps its user folder, if not `~/.hermes`. |
-| `AI_AGENT`, `CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_CI`, `CODEX_THREAD_ID`, `CURSOR_AGENT`, `COPILOT_CLI`, `GEMINI_CLI`, `GROK_SESSION_ID`, `PI_CODING_AGENT`, `ANTIGRAVITY_AGENT`, `HERMES_AGENT`, `AUGMENT_AGENT`, `OPENCODE`, `REPL_ID` | Set by a coding agent that runs aireg, which then asks no questions. See [When aireg asks questions](options.md#when-aireg-asks-questions). |
+| `AI_AGENT`, `CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_CI`, `CODEX_THREAD_ID`, `CURSOR_AGENT`, `COPILOT_CLI`, `GEMINI_CLI`, `OPENCODE`, `OPENCODE_CLIENT`, `GROK_SESSION_ID`, `PI_CODING_AGENT`, `HERMES_AGENT`, `ANTIGRAVITY_AGENT`, `AUGMENT_AGENT`, `REPL_ID` | Set by a coding agent that runs aireg, which then asks no questions. So do `CURSOR_EXTENSION_HOST_ROLE` set to `agent-exec` in Cursor's editor, `AGENT` set to `amp` in Amp, and the file `/opt/.devin` on a Devin machine. See [When aireg asks questions](options.md#when-aireg-asks-questions). |
 | `CI` | Any value means a CI service runs aireg. aireg then asks no questions, skips its update check, and the installer offers no skills. |
 | `BROWSER` | The browser `aireg auth login` and the console open a link in, instead of the system default. The first program of a `:`-separated list (`;` on Windows), run with the link as its only argument. |
 | `TERM` | `dumb` turns color and animation off. |
