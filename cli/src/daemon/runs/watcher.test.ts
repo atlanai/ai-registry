@@ -19,7 +19,7 @@ interface Opened {
   path: string;
   recursive: boolean;
   closed: boolean;
-  emit(filename: string | null): void;
+  emit(filename: string | null, event?: string): void;
   fail(error: Error): void;
 }
 
@@ -32,8 +32,8 @@ function fakeWatch() {
       path,
       recursive,
       closed: false,
-      emit: (filename) => {
-        if (!entry.closed) changed(filename);
+      emit: (filename, event) => {
+        if (!entry.closed) changed(filename, event);
       },
       fail: (error) => emitter.emit("error", error),
     };
@@ -66,7 +66,7 @@ function config(jobs: Job[], paused = false): RegistryConfig {
   };
 }
 
-function setup(folders: Record<string, readonly string[]>) {
+function setup(folders: Record<string, readonly string[]>, recursive = true) {
   const fake = fakeWatch();
   const changed = vi.fn();
   const warn = vi.fn();
@@ -74,6 +74,7 @@ function setup(folders: Record<string, readonly string[]>) {
   const watcher = new JobWatcher(changed, {
     log,
     watch: fake.watch,
+    recursive,
     folders: async ({ id }) => folders[id] ?? [],
   });
   return { ...fake, changed, warn, watcher };
@@ -372,6 +373,68 @@ describe("JobWatcher", () => {
     expect(at(await realpath(elsewhere))).toBeUndefined();
     expect(at(await realpath(skills))).toBeDefined();
     expect(warn).toHaveBeenCalledTimes(1);
+    watcher.stop();
+  });
+});
+
+describe("JobWatcher with a watch per folder", () => {
+  test("watches each folder on its own, leaving out git's and packages'", async ({ tmp }) => {
+    const skills = join(tmp, "skills");
+    for (const folder of ["lint/references", "lint/.git/objects", "app/node_modules/x"]) {
+      await mkdir(join(skills, folder), { recursive: true });
+    }
+    const { watcher, open } = setup({ job_a: [skills] }, false);
+    await watcher.sync(config([job("job_a")]));
+    const real = await realpath(skills);
+
+    await vi.waitFor(() => expect(open()).toHaveLength(4));
+    expect(open().map(({ path, recursive }) => [path, recursive])).toEqual(
+      [real, join(real, "app"), join(real, "lint"), join(real, "lint", "references")].map(
+        (path) => [path, false],
+      ),
+    );
+    watcher.stop();
+  });
+
+  test("watches a folder made later, and reports its edits as the tree's", async ({ tmp }) => {
+    const skills = join(tmp, "skills");
+    await mkdir(skills);
+    const { watcher, open, at, changed } = setup({ job_a: [skills] }, false);
+    await watcher.sync(config([job("job_a")]));
+    const real = await realpath(skills);
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+
+    await mkdir(join(skills, "lint"));
+    at(real)?.emit("lint", "rename");
+    await vi.waitFor(() => expect(at(join(real, "lint"))).toBeDefined());
+    at(join(real, "lint"))?.emit("SKILL.md", "change");
+
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 10_000 });
+    expect(open()).toHaveLength(2);
+    watcher.stop();
+  });
+
+  test("leaves out a folder it cannot watch, keeping the rest", async ({ tmp }) => {
+    const skills = join(tmp, "skills");
+    await mkdir(join(skills, "locked"), { recursive: true });
+    await mkdir(join(skills, "open"));
+    const fake = fakeWatch();
+    const warn = vi.fn();
+    const log = { warn, child: () => log } as never;
+    const watcher = new JobWatcher(() => {}, {
+      log,
+      recursive: false,
+      folders: async () => [skills],
+      watch: (path, recursive, changed) => {
+        if (path.endsWith("locked")) throw new Error("EACCES: permission denied");
+        return fake.watch(path, recursive, changed);
+      },
+    });
+    await watcher.sync(config([job("job_a")]));
+    const real = await realpath(skills);
+
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    expect(fake.open().map(({ path }) => path)).toEqual([real, join(real, "open")]);
     watcher.stop();
   });
 });

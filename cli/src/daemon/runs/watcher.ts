@@ -27,14 +27,114 @@ const NOISE = [/^\.DS_Store$/, /^Thumbs\.db$/i, /^\.#/, /~$/, /\.sw[a-px]$/, /^4
 
 type Handle = Pick<FSWatcher, "close" | "on">;
 
-export type WatchFolder = (
-  path: string,
-  recursive: boolean,
-  changed: (filename: string | null) => void,
-) => Handle;
+type Changed = (filename: string | null, event?: string) => void;
+
+export type WatchFolder = (path: string, recursive: boolean, changed: Changed) => Handle;
 
 const watchFolder: WatchFolder = (path, recursive, changed) =>
-  watch(path, { recursive, persistent: false }, (_event, filename) => changed(filename));
+  watch(path, { recursive, persistent: false }, (event, filename) => changed(filename, event));
+
+/** Never a skill's content, and often large enough to spend the system's watch budget. */
+const UNWATCHED = new Set([".git", "node_modules"]);
+/** Bounds the per-folder watches one watched tree can take. */
+const MAX_TREE_FOLDERS = 2_000;
+
+/**
+ * One non-recursive watch per folder, for Linux: there recursive fs.watch can throw from its own
+ * callback, out of reach of any 'error' listener, and may take a watch for every file.
+ */
+class Tree {
+  readonly #root: string;
+  readonly #watch: WatchFolder;
+  readonly #changed: (filename: string | null) => void;
+  readonly #failed: (error: unknown) => void;
+  readonly #warn: Warn;
+  readonly #folders = new Map<string, Handle>();
+  #walk: ReturnType<typeof setTimeout> | undefined;
+  #closed = false;
+
+  /** Watches the root at once, so a failure there throws to the caller. */
+  constructor(
+    root: string,
+    watch: WatchFolder,
+    changed: (filename: string | null) => void,
+    failed: (error: unknown) => void,
+    warn: Warn,
+  ) {
+    this.#root = root;
+    this.#watch = watch;
+    this.#changed = changed;
+    this.#failed = failed;
+    this.#warn = warn;
+    this.#add(root);
+    void this.#rewalk();
+  }
+
+  close(): void {
+    this.#closed = true;
+    clearTimeout(this.#walk);
+    for (const handle of this.#folders.values()) handle.close();
+    this.#folders.clear();
+  }
+
+  #add(folder: string): void {
+    const handle = this.#watch(folder, false, (filename, event) => {
+      this.#changed(filename === null ? null : relative(this.#root, join(folder, filename)));
+      // Only an entry added, removed or renamed can change which folders there are.
+      if (event !== "change") this.#later();
+    });
+    handle.on("error", (error: unknown) => {
+      if (folder === this.#root) return this.#failed(error);
+      handle.close();
+      this.#folders.delete(folder);
+      this.#later();
+    });
+    this.#folders.set(folder, handle);
+  }
+
+  #later(): void {
+    if (this.#walk !== undefined || this.#closed) return;
+    this.#walk = setTimeout(() => {
+      this.#walk = undefined;
+      void this.#rewalk();
+    }, RECHECK_MS);
+    this.#walk.unref?.();
+  }
+
+  async #rewalk(): Promise<void> {
+    const found = new Set([this.#root]);
+    const queue = [this.#root];
+    while (queue.length > 0 && found.size < MAX_TREE_FOLDERS) {
+      const folder = queue.shift() as string;
+      for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+        if (!entry.isDirectory() || UNWATCHED.has(entry.name)) continue;
+        found.add(join(folder, entry.name));
+        queue.push(join(folder, entry.name));
+      }
+    }
+    if (this.#closed) return;
+    if (queue.length > 0) {
+      this.#warn(`tree\0${this.#root}`, "too many folders to watch them all", {
+        folder: this.#root,
+        watched: found.size,
+      });
+    }
+    for (const [folder, handle] of this.#folders) {
+      if (found.has(folder)) continue;
+      handle.close();
+      this.#folders.delete(folder);
+    }
+    for (const folder of found) {
+      if (this.#folders.has(folder)) continue;
+      try {
+        this.#add(folder);
+      } catch (error) {
+        // An unreadable folder is left out; the rest of the tree still reports.
+        this.#warn(`tree\0${folder}`, "folder could not be watched", { folder, error });
+      }
+    }
+  }
+}
 
 function isNoise(filename: string): boolean {
   const parts = filename.split(/[\\/]/);
@@ -151,6 +251,8 @@ const linksKey = (links: readonly Linked[]) => links.map(({ identity }) => ident
 
 interface FolderHooks {
   watch: WatchFolder;
+  /** Whether one fs.watch may cover a whole tree. */
+  recursive: boolean;
   changed: () => void;
   log: Logger;
   warn: Warn;
@@ -160,7 +262,7 @@ class Folder {
   readonly jobs = new Set<string>();
   readonly #path: string;
   readonly #hooks: FolderHooks;
-  #handles: Handle[] = [];
+  #handles: Pick<Handle, "close">[] = [];
   #identity: string | undefined;
   #links = "";
   #armedAtMs = 0;
@@ -190,7 +292,7 @@ class Folder {
         const armedAt = Date.now();
         const counts = (filename: string | null) =>
           Date.now() - armedAt >= SETTLE_MS && (filename === null || !isNoise(filename));
-        this.#open(real, true, (filename) => {
+        this.#openTree(real, (filename) => {
           if (counts(filename)) this.#inside(filename, basename(real));
         });
         // fs.watch does not descend into a symlinked folder, so each is watched where it points.
@@ -270,6 +372,12 @@ class Folder {
     this.#recheck.unref?.();
   }
 
+  #openTree(path: string, changed: (filename: string | null) => void): void {
+    if (this.#hooks.recursive) return this.#open(path, true, changed);
+    const failed = (error: unknown) => this.#failed(error, this.#identity);
+    this.#handles.push(new Tree(path, this.#hooks.watch, changed, failed, this.#hooks.warn));
+  }
+
   #open(path: string, recursive: boolean, changed: (filename: string | null) => void): void {
     const handle = this.#hooks.watch(path, recursive, changed);
     handle.on("error", (error: unknown) => this.#failed(error, this.#identity));
@@ -278,7 +386,7 @@ class Folder {
 
   /** A link that cannot be watched is left out alone; the folder itself keeps its watch. */
   #openLink(link: string, counts: (filename: string | null) => boolean): void {
-    const skip = (handle: Handle | undefined, error: unknown) => {
+    const skip = (handle: Pick<Handle, "close"> | undefined, error: unknown) => {
       handle?.close();
       this.#handles = this.#handles.filter((each) => each !== handle);
       this.#hooks.warn(`link\0${link}`, "symlinked folder could not be watched", {
@@ -287,14 +395,26 @@ class Folder {
         error,
       });
     };
+    const changed = (filename: string | null) => {
+      if (!counts(filename)) return;
+      this.#failures = 0;
+      this.#hooks.changed();
+    };
     try {
-      const handle = this.#hooks.watch(link, true, (filename) => {
-        if (!counts(filename)) return;
-        this.#failures = 0;
-        this.#hooks.changed();
-      });
-      handle.on("error", (error: unknown) => skip(handle, error));
-      this.#handles.push(handle);
+      if (this.#hooks.recursive) {
+        const handle = this.#hooks.watch(link, true, changed);
+        handle.on("error", (error: unknown) => skip(handle, error));
+        this.#handles.push(handle);
+        return;
+      }
+      const tree: Tree = new Tree(
+        link,
+        this.#hooks.watch,
+        changed,
+        (error) => skip(tree, error),
+        this.#hooks.warn,
+      );
+      this.#handles.push(tree);
     } catch (error) {
       skip(undefined, error);
     }
@@ -339,6 +459,8 @@ interface Burst {
 export interface JobWatcherOptions {
   log?: Logger;
   watch?: WatchFolder;
+  /** Off on Linux, where a recursive fs.watch can crash the process. */
+  recursive?: boolean;
   folders?: (job: Job, account: Account, warn: Warn) => Promise<readonly string[]>;
 }
 
@@ -347,6 +469,7 @@ export class JobWatcher {
   readonly #changed: (jobId: string, changedAt: number) => void;
   readonly #log: Logger;
   readonly #watch: WatchFolder;
+  readonly #recursive: boolean;
   readonly #foldersOf: NonNullable<JobWatcherOptions["folders"]>;
   readonly #folders = new Map<string, Folder>();
   readonly #jobs = new Map<string, readonly string[]>();
@@ -357,11 +480,17 @@ export class JobWatcher {
 
   constructor(
     changed: (jobId: string, changedAt: number) => void,
-    { log = nullLogger(), watch = watchFolder, folders = watchedFolders }: JobWatcherOptions = {},
+    {
+      log = nullLogger(),
+      watch = watchFolder,
+      recursive = process.platform !== "linux",
+      folders = watchedFolders,
+    }: JobWatcherOptions = {},
   ) {
     this.#changed = changed;
     this.#log = log;
     this.#watch = watch;
+    this.#recursive = recursive;
     this.#foldersOf = folders;
   }
 
@@ -409,6 +538,7 @@ export class JobWatcher {
         if (folder === undefined) {
           folder = new Folder(path, {
             watch: this.#watch,
+            recursive: this.#recursive,
             log: this.#log,
             warn: this.#warn,
             changed: () => this.#settle(path),
