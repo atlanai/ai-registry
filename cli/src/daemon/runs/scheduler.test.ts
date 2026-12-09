@@ -401,27 +401,64 @@ describe("JobScheduler", () => {
       expect(start).not.toHaveBeenCalled();
     });
 
-    test("backs off a job whose watched runs keep changing nothing", async ({ home }) => {
-      await writeConfig(config([job("watch_a", home.aireg)]), 0);
-      const start = started();
-      const idle = (finishedAtMs: number) =>
-        [0, 1, 2].map((index) =>
-          ran("watch_a", "succeeded", finishedAtMs - 1 - index, {
-            id: `run_${index}`,
-            trigger: "watch",
-          }),
-        );
-      // Three idle watched runs: a minute apart at least.
-      const recent = { watch_a: idle(Date.now() - 10_000) };
-      const scheduler = schedulerOver(storeReturning(recent), start);
-      await scheduler.tick();
-      scheduler.watched("watch_a");
-      await scheduler.tick();
-      expect(start).not.toHaveBeenCalled();
+    /** A watched run that changed nothing, finished at `finishedAtMs`. */
+    const idleRun = (id: string, finishedAtMs: number) =>
+      ran("watch_a", "succeeded", finishedAtMs - 1, { id, trigger: "watch" });
+    const numbered = () => {
+      let count = 0;
+      return vi.fn(async () => {
+        count += 1;
+        return { id: `run_${count}` } as RunRecord;
+      });
+    };
 
-      recent.watch_a = idle(Date.now() - 61_000);
-      await scheduler.tick();
-      expect(start).toHaveBeenCalledOnce();
+    test("starts an edit at once after idle runs from changes long after each run", async ({
+      home,
+    }) => {
+      await writeConfig(config([job("watch_a", home.aireg)]), 0);
+      const start = numbered();
+      // Not yet due on its 300 s schedule, so every start here is a watched one.
+      const earlier = ran("watch_a", "succeeded", Date.now() - 200_000, { id: "run_0" });
+      const recent = { watch_a: [earlier] };
+      const scheduler = schedulerOver(storeReturning(recent), start);
+      const change = async () => {
+        await scheduler.tick();
+        scheduler.watched("watch_a");
+        await scheduler.tick();
+      };
+
+      // A stray file, then an install: each long after the run before it ended.
+      await change();
+      recent.watch_a = [idleRun("run_1", Date.now() - 120_000), earlier];
+      await change();
+      recent.watch_a = [idleRun("run_2", Date.now() - 1_000), ...recent.watch_a];
+      await change();
+
+      expect(start.mock.calls).toEqual(Array(3).fill(["watch_a", "sync", "watch"]));
+    });
+
+    test("spaces out a job whose runs keep starting it again as they finish", async ({ home }) => {
+      await writeConfig(config([job("watch_a", home.aireg)]), 0);
+      const start = numbered();
+      // Not yet due on its 300 s schedule, so every start here is a watched one.
+      const earlier = ran("watch_a", "succeeded", Date.now() - 200_000, { id: "run_0" });
+      const recent = { watch_a: [earlier] };
+      const scheduler = schedulerOver(storeReturning(recent), start);
+      const change = async () => {
+        await scheduler.tick();
+        scheduler.watched("watch_a");
+        await scheduler.tick();
+      };
+
+      await change();
+      // Each run writes into the folder it watches, so a change follows it at once.
+      for (const id of ["run_1", "run_2", "run_3"]) {
+        recent.watch_a = [idleRun(id, Date.now()), ...recent.watch_a];
+        await change();
+      }
+
+      // Two idle runs that started themselves, then the next waits.
+      expect(start.mock.calls).toEqual(Array(3).fill(["watch_a", "sync", "watch"]));
     });
   });
 });

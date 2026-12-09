@@ -119,11 +119,19 @@ export function dueAt(
 
 const WATCH_GAP_FLOOR_MS = 30_000;
 
-/** Idle watched runs in a row double the gap, so a job re-triggering itself cannot loop. */
-export function watchDueAt(recent: readonly RunRecord[], now = Date.now()): number {
+/**
+ * Idle watched runs in a row that `selfStarted` names double the gap, so a job re-triggering
+ * itself cannot loop while a person's stray edits never wait.
+ */
+export function watchDueAt(
+  recent: readonly RunRecord[],
+  selfStarted: (run: RunRecord) => boolean,
+  now = Date.now(),
+): number {
   let idle = 0;
   for (const run of recent) {
     if (run.trigger !== "watch" || run.finishedAtMs === undefined || run.counts.changed > 0) break;
+    if (!selfStarted(run)) break;
     idle += 1;
   }
   const latest = recent.at(0)?.finishedAtMs;
