@@ -373,7 +373,10 @@ class Folder {
   }
 
   #openTree(path: string, changed: (filename: string | null) => void): void {
-    if (this.#hooks.recursive) return this.#open(path, true, changed);
+    if (this.#hooks.recursive) {
+      this.#open(path, true, changed);
+      return;
+    }
     const failed = (error: unknown) => this.#failed(error, this.#identity);
     this.#handles.push(new Tree(path, this.#hooks.watch, changed, failed, this.#hooks.warn));
   }
