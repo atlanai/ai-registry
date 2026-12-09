@@ -38,7 +38,6 @@ import {
   RUNS_INDEXES,
   runsTable,
   WAL_SIZE_LIMIT,
-  WIDENED_FROM_VERSION,
 } from "./store-schema.ts";
 
 type Row = Record<string, unknown>;
@@ -504,17 +503,23 @@ async function prepare(database: DatabaseSync, path: string, onDisk: boolean): P
     for (const file of [path, `${path}-wal`, `${path}-shm`]) await ownerOnly(file, PRIVATE_FILE);
   }
   const version = (database.prepare("PRAGMA user_version").get() as Row).user_version;
-  if (version === WIDENED_FROM_VERSION) {
-    widenRuns(database);
-    return;
-  }
   // History is a cache, so any layout but this one is rebuilt, never migrated.
   if (version !== RUN_SCHEMA_VERSION) {
     const drops = RUN_TABLES.map((table) => `DROP TABLE IF EXISTS ${table};`).join(" ");
     database.exec(
       `BEGIN IMMEDIATE; ${drops} ${RUN_SCHEMA} PRAGMA user_version=${RUN_SCHEMA_VERSION}; COMMIT;`,
     );
+    return;
   }
+  if (checksTriggers(database)) widenRuns(database);
+}
+
+/** Read from the table itself: a new version number would make an older aireg drop the history. */
+function checksTriggers(database: DatabaseSync): boolean {
+  const row = database
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runs'")
+    .get() as { sql?: string } | undefined;
+  return /\btrigger\s+TEXT\s+NOT\s+NULL\s+CHECK\b/i.test(row?.sql ?? "");
 }
 
 /** SQLite's documented table rebuild: foreign keys off, so dropping `runs` keeps its events. */
@@ -522,15 +527,18 @@ function widenRuns(database: DatabaseSync): void {
   database.exec("PRAGMA foreign_keys=OFF;");
   try {
     database.exec("BEGIN IMMEDIATE;");
-    // Another process may have widened it between the first read and this lock.
-    const version = (database.prepare("PRAGMA user_version").get() as Row).user_version;
-    if (version === WIDENED_FROM_VERSION) {
+    // Another process may have widened it between the first look and this lock.
+    if (checksTriggers(database)) {
       database.exec(
         `${runsTable("runs_widened")}
          INSERT INTO runs_widened SELECT * FROM runs; DROP TABLE runs;
-         ALTER TABLE runs_widened RENAME TO runs; ${RUNS_INDEXES}
-         PRAGMA user_version=${RUN_SCHEMA_VERSION};`,
+         ALTER TABLE runs_widened RENAME TO runs; ${RUNS_INDEXES}`,
       );
+      if (database.prepare("PRAGMA foreign_key_check").all().length > 0) {
+        throw new AiregError("Run history has events whose run is missing.", {
+          code: ErrorCode.Integrity,
+        });
+      }
     }
     database.exec("COMMIT;");
   } catch (error) {

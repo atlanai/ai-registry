@@ -7,10 +7,7 @@ import { SYNC_OPERATIONS } from "#core/sync/policy.ts";
  * History is a cache, so any other layout is rebuilt. Raise it whenever a CHECK below takes a
  * new value, such as a kind: a file built before then refuses the row.
  */
-export const RUN_SCHEMA_VERSION = 4;
-
-/** Differs only in the CHECK on `runs.trigger`, so its rows are carried over rather than dropped. */
-export const WIDENED_FROM_VERSION = 3;
+export const RUN_SCHEMA_VERSION = 3;
 
 export const RUN_HISTORY_PER_JOB = 200;
 
