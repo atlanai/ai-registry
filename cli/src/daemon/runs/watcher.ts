@@ -21,15 +21,12 @@ export const SETTLE_MS = 500;
 /** A failed watch is retried on this backoff; the schedule keeps the job running meanwhile. */
 const RETRY_FLOOR_MS = 60_000;
 const RETRY_CEILING_MS = 30 * 60_000;
-/** Events in a burst share one look at the folder. */
 const RECHECK_MS = 100;
 
-/** Editor swap and backup files, Finder and Explorer metadata, and git's own writes. */
 const NOISE = [/^\.DS_Store$/, /^Thumbs\.db$/i, /^\.#/, /~$/, /\.sw[a-px]$/, /^4913$/, /\.tmp$/i];
 
 type Handle = Pick<FSWatcher, "close" | "on">;
 
-/** `fs.watch`, apart so a test can stand in for the operating system. */
 export type WatchFolder = (
   path: string,
   recursive: boolean,
@@ -39,7 +36,7 @@ export type WatchFolder = (
 const watchFolder: WatchFolder = (path, recursive, changed) =>
   watch(path, { recursive, persistent: false }, (_event, filename) => changed(filename));
 
-export function isNoise(filename: string): boolean {
+function isNoise(filename: string): boolean {
   const parts = filename.split(/[\\/]/);
   const leaf = parts.at(-1) ?? "";
   return parts.includes(".git") || NOISE.some((pattern) => pattern.test(leaf));
@@ -82,9 +79,7 @@ export async function watchedFolders(
 }
 
 interface Located {
-  /** The folder, or the closest folder above it that exists. */
   at?: string;
-  /** Set only once the folder itself exists. */
   real?: string;
   /** Changes when the folder is replaced, re-pointed or appears, which a watch may not report. */
   identity: string;
@@ -119,21 +114,16 @@ function isInside(parent: string, path: string): boolean {
   return way === "" || (!way.startsWith("..") && !isAbsolute(way));
 }
 
-/**
- * aireg's own store and cache. Every skill it installs is a link into them, and what it writes
- * there is a sync, not an edit, so following them would start a run for each install.
- */
+/** aireg's own store and cache: its writes there are installs, not edits. */
 async function ownFolders(): Promise<string[]> {
   return Promise.all([userScopeDir(), toolHome(), cacheDir()].map(canonicalAsync));
 }
 
-/** A project scope's store, wherever the project is. */
 function inProjectStore(path: string): boolean {
   const parts = path.split(/[\\/]/);
   return parts.some((part, at) => part === SCOPE_DIR && parts[at + 1] === "artifacts");
 }
 
-/** Where the folder's symlinked folders point, leaving out those inside it or inside aireg's own. */
 async function linkedFolders(path: string): Promise<Linked[]> {
   const own = await ownFolders();
   const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
@@ -166,7 +156,6 @@ interface FolderHooks {
   warn: Warn;
 }
 
-/** One folder, shared by every job that asks for it. */
 class Folder {
   readonly jobs = new Set<string>();
   readonly #path: string;
@@ -190,7 +179,6 @@ class Folder {
     this.#hooks = hooks;
   }
 
-  /** `report` when the folder may have changed while nothing watched it. */
   async arm(report = false): Promise<void> {
     const generation = this.#reset();
     const found = await locate(this.#path);
@@ -243,7 +231,6 @@ class Folder {
     return this.#generation;
   }
 
-  /** `force` re-arms even when nothing looks different, for an event about the folder itself. */
   async #verify(force: boolean): Promise<void> {
     if (this.#verifying) {
       this.#queued = { force: force || this.#queued?.force === true };
@@ -261,7 +248,6 @@ class Folder {
       if (force || found.identity !== armed || links !== this.#links) {
         await this.arm(force || !(isWaiting(found.identity) && isWaiting(armed)));
       } else if (Date.now() - this.#armedAtMs >= RETRY_FLOOR_MS) {
-        // Held for a while, so an earlier failure is behind it.
         this.#failures = 0;
       }
     } finally {
@@ -272,7 +258,6 @@ class Folder {
     }
   }
 
-  /** One verify for a burst of events, however many arrive. */
   #later(force: boolean): void {
     this.#recheckForce ||= force;
     if (this.#recheck !== undefined) return;
@@ -357,12 +342,8 @@ export interface JobWatcherOptions {
   folders?: (job: Job, account: Account, warn: Warn) => Promise<readonly string[]>;
 }
 
-/**
- * Reports a settled change in a folder an enabled job's steps watch. It starts nothing itself:
- * the scheduler admits the run, under the same cap, pause and backoff as its schedule.
- */
+/** Reports settled changes; the scheduler decides when the run starts. */
 export class JobWatcher {
-  /** `changedAt` is on `performance.now()`'s clock, which a clock change cannot move back. */
   readonly #changed: (jobId: string, changedAt: number) => void;
   readonly #log: Logger;
   readonly #watch: WatchFolder;
@@ -459,7 +440,6 @@ export class JobWatcher {
     for (const jobId of this.#folders.get(path)?.jobs ?? []) this.#settleJob(jobId);
   }
 
-  /** Waits for a quiet spell, but never past the burst's first change plus `MAX_WAIT_MS`. */
   #settleJob(jobId: string): void {
     const now = Date.now();
     const changedAt = performance.now();

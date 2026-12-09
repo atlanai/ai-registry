@@ -95,7 +95,7 @@ export class SqliteRunStore implements RunStore {
   }
 
   create(input: CreateRun): RunRecord {
-    // The table no longer checks it, so a typo cannot reach history unnoticed.
+    // The table does not check it, so a typo would otherwise reach history unnoticed.
     if (!isRunTrigger(input.trigger)) {
       throw new AiregError(`Unknown run trigger ${quoted(input.trigger)}.`, {
         code: ErrorCode.Invalid,

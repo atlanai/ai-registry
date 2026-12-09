@@ -7,7 +7,6 @@ import type { StepContribution } from "#core/host/extend.ts";
 import { cacheDir, roots } from "#core/store/paths.ts";
 import { homeTest as test } from "#test/kit/fixtures.ts";
 import {
-  isNoise,
   JobWatcher,
   MAX_WAIT_MS,
   QUIET_MS,
@@ -162,7 +161,6 @@ describe("JobWatcher", () => {
     link?.emit("SKILL.md");
     await vi.advanceTimersByTimeAsync(QUIET_MS);
     expect(changed).toHaveBeenCalledTimes(1);
-    expect(isNoise("s/SKILL.md")).toBe(false);
     watcher.stop();
   });
 

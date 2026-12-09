@@ -119,10 +119,7 @@ export function dueAt(
 
 const WATCH_GAP_FLOOR_MS = 30_000;
 
-/**
- * When a watched change may start the job again. Watched runs that changed nothing in a row are
- * what a job re-triggering itself leaves, so from the second the gap doubles up to the ceiling.
- */
+/** Idle watched runs in a row double the gap, so a job re-triggering itself cannot loop. */
 export function watchDueAt(recent: readonly RunRecord[], now = Date.now()): number {
   let idle = 0;
   for (const run of recent) {
@@ -134,7 +131,6 @@ export function watchDueAt(recent: readonly RunRecord[], now = Date.now()): numb
   return Math.min(latest, now) + Math.min(QUIET_CEILING_MS, WATCH_GAP_FLOOR_MS * 2 ** (idle - 2));
 }
 
-/** Whether the job's last runs failed, so a watched change waits for the backoff too. */
 export function isFailing(recent: readonly RunRecord[]): boolean {
   return failureStreak(recent) > 0;
 }

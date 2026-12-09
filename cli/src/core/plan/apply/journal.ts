@@ -68,10 +68,7 @@ export interface Recovered {
   skipped: { path: string; reason: string }[];
 }
 
-/**
- * The absolute paths an install in progress, or one that crashed, may be writing in the scope;
- * empty when none is. The lock names them only once the install finishes.
- */
+/** Paths an install in progress, or a crashed one, may be writing; the lock names them only after. */
 export async function journaledWrites(
   roots: Pick<Roots, "cwd" | "applyJournal">,
 ): Promise<string[]> {

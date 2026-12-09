@@ -425,7 +425,7 @@ describe("schema versions", () => {
     expect(RUN_SCHEMA_VERSION).toBe(4);
   });
 
-  test("stores a run a watched folder started, a trigger added after the first layout", async () => {
+  test("stores a watch run and refuses an unknown trigger", async () => {
     const store = await SqliteRunStore.open(":memory:");
     onTestFinished(() => store.close());
     store.create({
@@ -452,7 +452,7 @@ describe("schema versions", () => {
     ).toThrow(/Unknown run trigger/);
   });
 
-  test("keeps the history of a file whose triggers the table still checked", async ({ tmp }) => {
+  test("widens a version 3 history in place, keeping its runs and events", async ({ tmp }) => {
     const path = join(tmp, "aireg.db");
     const old = new DatabaseSync(path);
     const checked = RUN_SCHEMA.replace(

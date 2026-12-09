@@ -37,7 +37,6 @@ function oneOf(values: readonly string[]): string {
 /** The partial index matches only this exact text. */
 export const ACTIVE = `state IN (${oneOf(ACTIVE_RUN_STATES)})`;
 
-/** Named apart so a widening can build the new layout beside the old one. */
 export function runsTable(name: string): string {
   return `
 -- One execution of exactly one job. Counts are not stored: they are derived
@@ -69,7 +68,6 @@ CREATE TABLE ${name} (
 `;
 }
 
-/** Dropped with the table, so a widening creates them again. */
 export const RUNS_INDEXES = `
 -- NULLs are distinct in a UNIQUE index, which is exactly right here: it bounds
 -- a job to one live run while leaving one-off runs unconstrained.

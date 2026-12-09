@@ -36,10 +36,7 @@ export class JobScheduler {
   readonly #log: Logger;
   readonly #steadyKinds: () => Promise<ReadonlySet<string>>;
   readonly #watcher: JobWatcher;
-  /**
-   * When a watched folder of each job last changed; one entry is one run, however many changes.
-   * On `performance.now()`'s clock, with `#began`, so a clock stepped back cannot strand one.
-   */
+  /** Monotonic clock, so a wall clock stepped back cannot strand a change. */
   readonly #changed = new Map<string, number>();
   /** When each job's latest run began, as near as this process knows, on the same clock. */
   readonly #began = new Map<string, { runId: string | undefined; at: number }>();
@@ -59,7 +56,6 @@ export class JobScheduler {
     this.#watcher = new JobWatcher((jobId, atMs) => this.watched(jobId, atMs), { log, ...watch });
   }
 
-  /** A watched folder changed: the job runs at the next tick that may start it. */
   watched(jobId: string, changedAt = performance.now()): void {
     this.#changed.set(jobId, Math.max(changedAt, this.#changed.get(jobId) ?? -Infinity));
   }
@@ -92,7 +88,6 @@ export class JobScheduler {
         void this.#watcher.sync(config);
       }
       this.#watcher.check();
-      // A change to a job nobody may start any more needs no run.
       for (const id of this.#changed.keys()) {
         const job = config.jobs.find((entry) => entry.id === id);
         if (config.paused || job?.schedule.enabled !== true) this.#changed.delete(id);
@@ -174,7 +169,6 @@ export class JobScheduler {
       const run = await this.#runner.start(jobId, "sync", trigger);
       this.#deferred.delete(jobId);
       this.#began.set(jobId, { runId: run.id, at: beginning });
-      // The run just started reads every change before it; a later one asks again.
       if ((this.#changed.get(jobId) ?? Infinity) <= beginning) this.#changed.delete(jobId);
       return true;
     } catch (error) {

@@ -386,18 +386,18 @@ describe("JobScheduler", () => {
     test("is dropped with its job when the job's id changes", async ({ home }) => {
       await writeConfig(config([job("watch_old", home.aireg)]), 0);
       const start = started();
-      const scheduler = schedulerOver(storeReturning({}), start);
+      const runs = storeReturning({
+        watch_old: [ran("watch_old", "succeeded", Date.now() - 10_000)],
+        watch_new: [ran("watch_new", "succeeded", Date.now() - 10_000)],
+      });
+      const scheduler = schedulerOver(runs, start);
       await scheduler.tick();
-      start.mockClear();
       scheduler.watched("watch_old");
 
       await writeConfig(config([job("watch_new", home.aireg)]), 1);
-      const runs = storeReturning({
-        watch_new: [ran("watch_new", "succeeded", Date.now() - 10_000)],
-      });
-      const renamed = schedulerOver(runs, start);
-      renamed.watched("watch_old");
-      await renamed.tick();
+      await scheduler.tick();
+      await writeConfig(config([job("watch_old", home.aireg)]), 2);
+      await scheduler.tick();
       expect(start).not.toHaveBeenCalled();
     });
 
