@@ -34,6 +34,9 @@ export function envName(setting: Setting): string {
   return `${NAME.toUpperCase()}_${setting}`;
 }
 
+/** Variables that, set, stop usage events; the install scripts honor them too. */
+export const OFF_SWITCHES = ["DO_NOT_TRACK", envName("DISABLE_TELEMETRY")];
+
 /** Whether any variable, aireg's or another tool's, holds a value other than blank. */
 export function present(name: string, env: NodeJS.ProcessEnv = process.env): boolean {
   return (env[name] ?? "").trim() !== "";
