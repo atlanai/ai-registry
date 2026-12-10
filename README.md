@@ -41,13 +41,13 @@ The agent follows the setup skill in this repository, [`skills/ai-registry/SKILL
 Install the aireg CLI on macOS or Linux:
 
 ```sh
-curl -fsSL https://aireg.sh/install | sh
+curl -fsSL "https://aireg.sh/install?utm_source=github" | sh
 ```
 
 On Windows, run this in PowerShell:
 
 ```powershell
-irm https://aireg.sh/install.ps1 | iex
+irm "https://aireg.sh/install.ps1?utm_source=github" | iex
 ```
 
 Check the installation with `aireg --version`. To read the install script first, or to install a specific release, see [Install the aireg CLI](https://atlanai.github.io/ai-registry/quickstart/#install-the-aireg-cli). To run aireg from source, see [CONTRIBUTING.md](CONTRIBUTING.md#cli).

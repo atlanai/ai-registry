@@ -6,12 +6,12 @@ Cursor and `.agents` in one step. A registry is a folder or a git repository tha
 [adapter](../docs/reference/adapter.md).
 
 ```sh
-curl -fsSL https://aireg.sh/install | sh
+curl -fsSL "https://aireg.sh/install?utm_source=github" | sh
 aireg registry add github.com/atlanai/ai-registry --path examples/aireg -g
 aireg add ai-registry/aireg -g   # your agents can now set up, install from and publish to registries
 ```
 
-On Windows, install aireg with `irm https://aireg.sh/install.ps1 | iex` in PowerShell.
+On Windows, install aireg with `irm "https://aireg.sh/install.ps1?utm_source=github" | iex` in PowerShell.
 
 Try it on the example registry in this repository, in a scratch project so nothing stays in
 your user scope:
