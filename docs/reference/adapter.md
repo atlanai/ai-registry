@@ -90,7 +90,7 @@ Everything `@atlanai/aireg` exports is the contract, and every export carries it
 | `configSchema` | The keys a registry's `config:` may carry for it. |
 | `auth` | `login`, and optionally `refresh`, `revoke` and `oauth`. `login` returns a `Credential` and, when the registry says who signed in, an `Identity`: a `name` and an optional `account`. `oauth` returns an `OAuthClient`: the OAuth 2.0 server's `issuer`, a public `clientId` registered there for a native app, optional `scopes`, and the loopback `ports` it registered when the server pins them. Without a token, `aireg auth login` signs in there through the browser, with PKCE and a loopback redirect, and hands what it got to `login` as `oauth`. `revoke` runs on sign-out, and for a credential with a refresh token that a new sign-in replaces. |
 | `credentialsHint`, `readOnly` | What aireg says when a person needs to set up credentials, or publishes to a registry the adapter only reads. |
-| `engines` | `aireg`: the oldest aireg that can run the adapter, a version such as `"0.2.0"` or `">=0.2.0"`. |
+| `engines` | `aireg`: the oldest aireg that can run the adapter, a plain version such as `"0.2.0"` or `">=0.2.0"`. aireg refuses an adapter with a range or a prerelease there. |
 | `ready` | The prerequisites it needs on this machine, which `aireg doctor` reports. |
 | `connect` | Opens a `SourceHandle` for one registry: `resolve`, `fetch` and `close`, and `publish`, `unpublish` and `localRoot` where it has them. |
 

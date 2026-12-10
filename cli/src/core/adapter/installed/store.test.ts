@@ -107,17 +107,33 @@ describe("adapter store", () => {
     expect(await readdir(adapterDataDir("acme"))).toEqual(["state.db"]);
   });
 
-  test("keeps the pinned version when the new one needs a newer aireg", async () => {
-    running.version = "0.2.0";
-    await writeInstalled("acme", "1.4.0", new TextEncoder().encode(adapterSource("acme")));
-    const newer = new TextEncoder().encode(adapterSource("acme", ["example.test"], ">=0.3.0"));
-
-    const refused = writeInstalled("acme", "1.5.0", newer);
-    await expect(refused).rejects.toBeInstanceOf(OlderCliError);
-    await expect(refused).rejects.toMatchObject({
-      needs: "0.3.0",
+  test.for([
+    {
+      running: "0.2.0",
+      aireg: ">=0.3.0",
       message: 'The "acme" adapter needs aireg 0.3.0 or later; this is 0.2.0.',
-    });
+      updates: true,
+    },
+    {
+      running: "0.3.0",
+      aireg: "^0.3.0",
+      message: 'The "acme" adapter\'s `engines.aireg` must be a plain version such as 0.3.0.',
+      updates: false,
+    },
+    {
+      running: undefined,
+      aireg: "0.3.0-beta.1",
+      message: 'The "acme" adapter\'s `engines.aireg` must be a plain version such as 0.3.0.',
+      updates: false,
+    },
+  ])("keeps the pinned version when the new one asks for aireg $aireg", async (row) => {
+    running.version = row.running;
+    await writeInstalled("acme", "1.4.0", new TextEncoder().encode(adapterSource("acme")));
+    const newer = new TextEncoder().encode(adapterSource("acme", ["example.test"], row.aireg));
+
+    const error = await writeInstalled("acme", "1.5.0", newer).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ message: row.message });
+    expect(error instanceof OlderCliError).toBe(row.updates);
     expect((await readConfig()).adapters.acme).toBe(adapterSpecifier("acme", "1.4.0"));
     expect(await readdir(adapterDataDir("acme"))).toEqual(["1.4.0"]);
   });
