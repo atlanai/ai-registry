@@ -60,3 +60,5 @@ Agent registries manage the lifecycle and distribution of an organization's AI a
     [:octicons-arrow-right-24: Quickstart](quickstart.md)
 
 </div>
+
+For guides and answers on sharing skills and agents across a team, see [getairegistry.com](https://getairegistry.com/).
