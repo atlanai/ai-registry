@@ -180,6 +180,26 @@ export async function versionOnDisk(
   }
 }
 
+/** The newest version on disk that meets `needs`; a rollback keeps the one it left. */
+export async function installedAtLeast(
+  needs: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string | undefined> {
+  for (const version of await listedVersions(env)) {
+    if (!gte(version, needs)) return undefined;
+    if (await versionOnDisk(version, env)) return version;
+  }
+  return undefined;
+}
+
+/** Points `current` at a version already on disk, checked as a fresh install is. */
+export async function switchTo(
+  version: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  await goLive(version, versionBin(version, env), env);
+}
+
 export async function previousInstalled(env: NodeJS.ProcessEnv = process.env): Promise<string> {
   const current = await installedVersion(env);
   const previous = (await listedVersions(env)).find((version) => version !== current);

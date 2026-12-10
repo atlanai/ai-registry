@@ -1,10 +1,10 @@
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeEach, describe, expect, vi } from "vitest";
 import { OlderCliError } from "#core/engines.ts";
 import { sha256Hex } from "#core/fs/hash.ts";
 import { releaseBinary } from "#core/product.ts";
-import { versionBin } from "#core/release/layout.ts";
+import { versionBin, versionDir } from "#core/release/layout.ts";
 import { canonicalPayload, type ReleaseManifest } from "#core/release/manifest.ts";
 import { releasePlatform } from "#core/release/platform.ts";
 import type { ReleaseStamp } from "#core/release/stamp.ts";
@@ -12,7 +12,7 @@ import { VERSION } from "#core/version.ts";
 import { test } from "#test/kit/fixtures.ts";
 import { capturedPrinter } from "#test/kit/printer.ts";
 import { manifestDocument, RELEASE_ORIGIN, releaseSigner } from "#test/kit/release.ts";
-import { installedVersion } from "./install.ts";
+import { installBinary, installedVersion } from "./install.ts";
 import { installRelease, probeRelease, updateToRequired } from "./minimum-update.ts";
 
 // The stamp is build-time only by design, so a test substitutes one here
@@ -249,4 +249,27 @@ describe("an update an adapter asks for", () => {
       expect(fetched.length > 0).toBe(asks);
     },
   );
+
+  // Installed in order, so the last is current, as after `aireg self update --rollback`.
+  test.for([
+    { why: "an installed version meets it", installed: ["0.2.0", "0.1.0"], downloads: false },
+    { why: "no installed version meets it", installed: ["0.1.5", "0.1.0"], downloads: true },
+    { why: "the one that meets it has no binary", installed: ["0.1.0"], downloads: true },
+  ])("runs on 0.2.0 when $why", async ({ installed, downloads }, { tmp }) => {
+    const env = { AIREG_HOME: tmp };
+    await mkdir(versionDir("0.2.0", env), { recursive: true });
+    for (const version of installed) await installBinary(version, executable(version), env);
+    const { done, errors, fetched, recycled, reran } = run(needs("0.2.0"), {
+      home: tmp,
+      online: downloads,
+    });
+    expect(await done).toBe(0);
+    expect(await installedVersion(env)).toBe("0.2.0");
+    expect(recycled).toEqual(["0.2.0"]);
+    expect(reran).toEqual([["0.2.0", ...argv]]);
+    expect(fetched.length > 0).toBe(downloads);
+    expect(
+      errors.join("").includes(`Switching to aireg 0.2.0, which the "acme" adapter needs.`),
+    ).toBe(!downloads);
+  });
 });

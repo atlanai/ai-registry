@@ -32,6 +32,7 @@ export function unmetEngine(current: string, engine: string | undefined): string
 
 /** A command that hits this updates aireg to `needs` and runs again, where it can. */
 export class OlderCliError extends AiregError {
+  readonly subject: string;
   readonly needs: string;
 
   constructor(subject: string, needs: string) {
@@ -39,6 +40,7 @@ export class OlderCliError extends AiregError {
       hint: "Run `aireg self update`.",
     });
     this.name = "OlderCliError";
+    this.subject = subject;
     this.needs = needs;
   }
 }

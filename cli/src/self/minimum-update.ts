@@ -11,7 +11,7 @@ import { cliRoot, versionBin } from "#core/release/layout.ts";
 import { needsMinimumUpdate } from "#core/release/minimum.ts";
 import type { Printer } from "#core/term/printer.ts";
 import { isSourceVersion, VERSION } from "#core/version.ts";
-import { installBinary, pruneOld } from "./install.ts";
+import { installBinary, installedAtLeast, pruneOld, switchTo } from "./install.ts";
 import {
   describeSize,
   downloadRelease,
@@ -124,7 +124,10 @@ interface RequiredUpdateHooks {
   reexec?: typeof reexec;
 }
 
-/** Installs the channel's newest release when it meets `needed`, then reruns the command on it. */
+/**
+ * Switches to a version on disk that meets `needed`, else installs the channel's newest release
+ * when it does, then reruns the command on it.
+ */
 export async function updateToRequired(
   printer: Printer,
   argv: string[],
@@ -135,6 +138,19 @@ export async function updateToRequired(
 ): Promise<number> {
   // The rerun skips, so a release that still falls short cannot loop.
   if ((hooks.skip ?? skipMinimumUpdate)(env)) throw needed;
+  const rerun = async (version: string): Promise<number> => {
+    await recycle(versionBin(version, env), version);
+    return (hooks.reexec ?? reexec)(version, argv, env);
+  };
+  // Undoes a rollback below what the adapter needs, so it is said rather than done silently.
+  const local = await installedAtLeast(needed.needs, env);
+  if (local !== undefined) {
+    printer.hint(
+      `Switching to aireg ${local}, which ${needed.subject.replace(/^The /, "the ")} needs.`,
+    );
+    await switchTo(local, env);
+    return rerun(local);
+  }
   const $fetch = hooks.fetch ?? fetch;
   const found = await probeRelease(env, $fetch, REQUIRED_PROBE_TIMEOUT_MS);
   if (found === undefined) {
@@ -162,8 +178,7 @@ export async function updateToRequired(
       error,
     ),
   );
-  await recycle(versionBin(found.version, env), found.version);
-  return (hooks.reexec ?? reexec)(found.version, argv, env);
+  return rerun(found.version);
 }
 
 function cannotUpdate(
