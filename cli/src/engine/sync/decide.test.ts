@@ -211,3 +211,39 @@ describe("taking the registry's side", () => {
     expect(outcomeFor(outcomes, "skill", "held")?.operation).toBe("pull");
   });
 });
+
+describe("a conflict on a job that supersedes", () => {
+  const conflicted = {
+    ...scan([]),
+    items: [
+      {
+        name: "notes",
+        kind: "skill",
+        source: "acme",
+        path: "artifacts/ws/skill/notes",
+        disposition: "conflict",
+        digests: { base: "sha256:a", local: "sha256:b", upstream: "sha256:c" },
+      },
+    ],
+    pinned: { version: 1, registries: {}, artifacts: {} },
+    acquired: [],
+  } as unknown as Scan;
+
+  // A pull-only run sends nothing up, whatever the job says.
+  test.each([
+    ["sync", "publish", true],
+    ["publish", "publish", true],
+    ["pull", "attention", false],
+  ] as const)("on a %s run, is settled as %s", (mode, expected, mutates) => {
+    const decided = classify({
+      scan: conflicted,
+      job: { ...job, policy: { ...job.policy, supersede: "on" } },
+      registry: "acme",
+      scoped: undefined,
+      mode,
+      overrides: new Map(),
+    });
+    expect(outcomeFor(decided.outcomes, "skill", "notes")?.operation).toBe(expected);
+    expect(decided.mutates).toBe(mutates);
+  });
+});

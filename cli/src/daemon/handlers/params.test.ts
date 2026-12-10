@@ -84,10 +84,9 @@ describe("syncPolicy optional axes", () => {
       publish: "off",
       delete: "off",
     });
-    expect(syncPolicy({ policy: { adopt: "on", claim: "off" } }, "policy")).toMatchObject({
-      adopt: "on",
-      claim: "off",
-    });
+    expect(
+      syncPolicy({ policy: { adopt: "on", claim: "off", supersede: "on" } }, "policy"),
+    ).toMatchObject({ adopt: "on", claim: "off", supersede: "on" });
     expect(() => syncPolicy({ policy: { adopt: "yes" } }, "policy")).toThrow();
   });
 });

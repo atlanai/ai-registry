@@ -34,4 +34,20 @@ describe("sync policy", () => {
     expect(policyOf([step("pull", "on")]).claim).toBeUndefined();
     expect(policyOf([step("pull", "on"), step("claim", "on")]).claim).toBe("on");
   });
+
+  const edited = { base: "sha256:a", local: "sha256:b", upstream: "sha256:c" };
+  test.each([
+    ["edited on both sides, with supersede on", "publish", "on", edited],
+    ["edited on both sides, with no supersede step", "attention", undefined, edited],
+    ["edited on both sides, with supersede reporting", "attention", "report", edited],
+    ["edited on both sides, with supersede off", "attention", "off", edited],
+    ["deleted here", "attention", "on", { ...edited, local: undefined }],
+    ["deleted from the registry", "attention", "on", { ...edited, upstream: undefined }],
+    ["changed only in the registry", "attention", "on", { ...edited, local: "sha256:a" }],
+    ["without a base", "attention", "on", { ...edited, base: undefined }],
+    ["without digests", "attention", "on", undefined],
+  ] as const)("settles a conflict %s as %s", (_, expected, supersede, digests) => {
+    const steps = [step("publish", "on"), ...(supersede ? [step("supersede", supersede)] : [])];
+    expect(operation("conflict", policyOf(steps), digests)).toBe(expected);
+  });
 });

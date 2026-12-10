@@ -728,6 +728,22 @@
                   "type": "string"
                 }
               ]
+            },
+            "supersede": {
+              "anyOf": [
+                {
+                  "const": "on",
+                  "type": "string"
+                },
+                {
+                  "const": "report",
+                  "type": "string"
+                },
+                {
+                  "const": "off",
+                  "type": "string"
+                }
+              ]
             }
           }
         },

@@ -59,7 +59,7 @@ export async function watchStatus(
         kind: item.kind,
         path: item.path,
         disposition: item.disposition,
-        operation: operation(item.disposition, job.policy),
+        operation: operation(item.disposition, job.policy, item.digests),
         detail: item.detail,
       })),
     local: found.local.map(place),

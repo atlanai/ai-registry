@@ -150,6 +150,7 @@ const Policy = Type.Object(
     delete: oneOf(STEP_POLICIES),
     adopt: Type.Optional(oneOf(STEP_POLICIES)),
     claim: Type.Optional(oneOf(STEP_POLICIES)),
+    supersede: Type.Optional(oneOf(STEP_POLICIES)),
   },
   { additionalProperties: false },
 );

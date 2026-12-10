@@ -49,6 +49,21 @@ interface Environment {
   client: RpcClient;
 }
 
+function createJob(client: RpcClient, project: string, revision: number, policy?: object) {
+  return client.request("job.create", {
+    expectedRevision: revision,
+    root: project,
+    scope: "project",
+    registry: "personal",
+    address: ENDPOINT,
+    adapter: "dev",
+    config: { namespace: NAMESPACE },
+    name: WATCH,
+    intervalSeconds: 3600,
+    ...(policy === undefined ? {} : { policy }),
+  });
+}
+
 /** A job whose one artifact is installed and settled, ready to be pulled apart. */
 const test = base.extend("setup", async ({ tmp, home, project, daemon }): Promise<Environment> => {
   const remote = join(tmp, "remote");
@@ -60,17 +75,7 @@ const test = base.extend("setup", async ({ tmp, home, project, daemon }): Promis
   const { client } = await daemon.start(CLIENT);
   await client.request("account.login", { registry: "personal" });
   const before = await client.request("state.snapshot", {});
-  await client.request("job.create", {
-    expectedRevision: before.config.revision,
-    root: project,
-    scope: "project",
-    registry: "personal",
-    address: ENDPOINT,
-    adapter: "dev",
-    config: { namespace: NAMESPACE },
-    name: WATCH,
-    intervalSeconds: 3600,
-  });
+  await createJob(client, project, before.config.revision);
   // Synced now, not on the scheduler's next tick: a run it already started is joined,
   // and with a run on record the job is not due again for an hour.
   const { run } = await client.request("run.start", { jobId: WATCH, mode: "sync" });
@@ -166,5 +171,39 @@ describe("conflict methods", () => {
       })
       .catch((error: unknown) => error);
     expect(refused).toMatchObject({ code: RpcErrorCode.InvalidParams });
+  });
+});
+
+describe("a job with supersede on", () => {
+  test("publishes a copy edited on both sides as a new version, and settles it", async ({
+    setup,
+  }) => {
+    await diverge(setup.project, setup.remote);
+    const meta = join(upstreamDir(setup.remote), "meta.json");
+    const before = JSON.parse(await readFile(meta, "utf8"));
+    const { config } = await setup.client.request("state.snapshot", {});
+    await createJob(setup.client, setup.project, config.revision, {
+      pull: "on",
+      publish: "on",
+      delete: "report",
+      supersede: "on",
+    });
+
+    const { run } = await setup.client.request("run.start", { jobId: WATCH, mode: "sync" });
+    expect((await finished(setup.client, run.id)).state).toBe("succeeded");
+    const { events } = await setup.client.request("run.events", { runId: run.id });
+    expect(events.find((event) => event.eventType === RunEventType.ItemSettled)).toMatchObject({
+      artifact: SKILL,
+      disposition: "conflict",
+      operation: "publish",
+      outcome: "changed",
+    });
+    expect(await readFile(join(upstreamDir(setup.remote), "SKILL.md"), "utf8")).toContain(
+      LOCAL_BODY,
+    );
+    expect(JSON.parse(await readFile(meta, "utf8")).version).not.toBe(before.version);
+    expect((await jobStatus(WATCH)).artifacts).toEqual([
+      expect.objectContaining({ name: SKILL, disposition: "synced", operation: "none" }),
+    ]);
   });
 });

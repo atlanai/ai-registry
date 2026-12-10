@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { policyOf } from "#core/sync/policy.ts";
 import { expandSteps, orderSteps, scopeSteps } from "./jobs.ts";
-import { isNamespaceAddress, isStepPolicy, type Step } from "./model.ts";
+import { isNamespaceAddress, isScopeStep, isStepPolicy, type Step } from "./model.ts";
 
 function step(over: Partial<Step> = {}): Step {
   return {
@@ -103,10 +103,24 @@ describe("scopeSteps", () => {
     ]);
   });
 
-  test("adds adopt and claim only when the policy names them, and reads back as that policy", () => {
-    const policy = { pull: "on", publish: "on", delete: "report", claim: "on" } as const;
+  test("adds the optional steps only when the policy names them, and reads back as that policy", () => {
+    const policy = {
+      pull: "on",
+      publish: "on",
+      delete: "report",
+      claim: "on",
+      supersede: "on",
+    } as const;
     const steps = scopeSteps("/tmp/scope", policy);
-    expect(steps.map((item) => item.kind)).toEqual(["pull", "publish", "prune", "claim"]);
+    expect(steps.map((item) => item.kind)).toEqual([
+      "pull",
+      "publish",
+      "prune",
+      "claim",
+      "supersede",
+    ]);
+    // Read as an adapter's kind, it would fail the run once the sync was done.
+    expect(steps.every(isScopeStep)).toBe(true);
     expect(policyOf(steps)).toEqual(policy);
   });
 });

@@ -47,6 +47,7 @@ const BUILTIN_STEP_KINDS = [
   "prune",
   "adopt",
   "claim",
+  "supersede",
 ] as const;
 export type BuiltinStepKind = (typeof BUILTIN_STEP_KINDS)[number];
 
@@ -65,6 +66,7 @@ const BUILTIN_STEPS: Readonly<Record<BuiltinStepKind, BuiltinStep>> = {
   prune: { rooted: true },
   adopt: { rooted: true },
   claim: { rooted: true },
+  supersede: { rooted: true },
 };
 
 export function isBuiltinStepKind(value: string): value is BuiltinStepKind {
