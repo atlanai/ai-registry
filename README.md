@@ -28,6 +28,8 @@ In a plain repository of skills or a marketplace, everyone gets whatever copy is
 
 The easiest way to get started is to follow the [Quickstart](https://atlanai.github.io/ai-registry/quickstart/).
 
+For guides and answers on sharing skills and agents across a team, see [getairegistry.com](https://getairegistry.com/).
+
 To have your coding agent set up ai-registry for you, paste this prompt into Claude Code, Codex or Cursor:
 
 ```text
