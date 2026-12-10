@@ -148,7 +148,7 @@ export function fileSchema(
   return schema;
 }
 
-function compiler(): Ajv2020 {
+export function compiler(): Ajv2020 {
   // Extensions are annotations. Validation must never rewrite the native document.
   const ajv = new Ajv2020({
     allErrors: true,
@@ -178,6 +178,11 @@ export function check(schema: SchemaObject, value: unknown, whole = "the front m
       return [`kind schema is invalid: ${messageOf(error)}`];
     }
   }
+  return problemsOf(validate, value, whole);
+}
+
+/** What a compiled schema finds wrong with a value, each said once. */
+export function problemsOf(validate: ValidateFunction, value: unknown, whole: string): string[] {
   if (validate(value)) return [];
   // A failed `if`/`then` repeats, as "must match then schema", what the branch's own errors say.
   const errors = (validate.errors ?? []).filter((error) => error.keyword !== "if");
