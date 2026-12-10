@@ -112,6 +112,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "clsx": "2.1.1",
     "cmdk": "1.1.1",
+    "fast-check": "4.11.0",
     "knip": "6.48.0",
     "lucide-react": "1.82.0",
     "publint": "0.3.25",
