@@ -2,7 +2,7 @@
 
 A registry is a set of files: the artifacts themselves and the metadata files that describe the registry and each artifact. Clients read a registry as files. A catalog API is planned, to add governance and federation across registries.
 
-Refer to the [file spec](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md) for more detail.
+Refer to the [file spec](../spec/file-spec.md) for more detail.
 
 <figure markdown="span">
   ![A registry's files, laid out by the file spec and kept on any storage, are read directly by clients: the aireg CLI today and an MCP server later. A planned catalog API would create, federate, and govern registries and would not serve reads](assets/system.svg)
@@ -79,7 +79,7 @@ An MCP server is also planned, so agents will be able to read a registry's artif
 
 **Status.** One of `draft`, `pending_review`, `active`, `blocked`, `deprecated`, `archived`, held in `versions.json`. `yanked` is a separate flag. A pinned install keeps resolving after a deprecation or a yank. aireg warns that the version it keeps is yanked whenever it reads the registry to install, update or sync; an `install` with everything already in place reads no registry, so it says nothing.
 
-**Content digest and catalog digest.** The content digest identifies the bytes of a version and never changes. The catalog digest identifies the version plus its mutable state and moves when that state does. See [Digests](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md#4-digests).
+**Content digest and catalog digest.** The content digest identifies the bytes of a version and never changes. The catalog digest identifies the version plus its mutable state and moves when that state does. See [Digests](../spec/file-spec.md#4-digests).
 
 **Relationship.** An outbound edge from one version to another ref: `depends_on`, `supersedes` or `derived_from`. Installing an agent resolves its `depends_on` closure. A `derived_from` edge records the release a skill or agent was copied or adapted from, in the same registry or another one, and changes nothing about installing it.
 
@@ -87,4 +87,4 @@ An MCP server is also planned, so agents will be able to read a registry's artif
 
 **Client.** Anything that reads a registry: the aireg CLI, an MCP server, a CI job, or a coding agent.
 
-**Host document.** What `/.well-known/registry.json` returns when a host serves several roots: the roots the caller may see, and how to authenticate. See [Host discovery](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md#8-host-discovery).
+**Host document.** What `/.well-known/registry.json` returns when a host serves several roots: the roots the caller may see, and how to authenticate. See [Host discovery](../spec/file-spec.md#8-host-discovery).

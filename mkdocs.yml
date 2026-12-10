@@ -14,9 +14,9 @@ exclude_docs: |
   /requirements.in
   /requirements.txt
 
-# The command pages are reached from the CLI reference page, so only it is in the nav.
-not_in_nav: |
-  /reference/*.md
+# The spec lives in spec/; these hooks add it to the site at build time.
+hooks:
+  - tools/docs_hooks.py
 
 theme:
   name: material
@@ -65,3 +65,43 @@ nav:
       - "Example: acme-registry": example.md
   - Reference:
       - CLI reference: reference/index.md
+      - Set up:
+          - reference/init.md
+          - reference/registry.md
+          - reference/auth.md
+      - Install:
+          - reference/search.md
+          - reference/add.md
+          - reference/remove.md
+          - reference/install.md
+          - reference/update.md
+          - reference/show.md
+      - Check:
+          - reference/console.md
+          - reference/ui.md
+          - reference/status.md
+          - reference/list.md
+          - reference/outdated.md
+          - reference/targets.md
+      - Share:
+          - reference/sync.md
+          - reference/publish.md
+          - reference/watch.md
+          - "aireg skill, agent, semantic_model, mcp": reference/kinds.md
+      - Automate:
+          - reference/job.md
+          - reference/daemon.md
+      - Maintain:
+          - reference/config.md
+          - reference/doctor.md
+          - reference/unlock.md
+          - reference/backup.md
+          - reference/logs.md
+          - reference/adapter.md
+          - reference/self.md
+      - Options: reference/options.md
+      - Output and exit codes: reference/output.md
+      - Environment and files: reference/environment.md
+  - Specification:
+      - File spec: spec/file-spec.md
+      - Schemas: spec/schemas/README.md
