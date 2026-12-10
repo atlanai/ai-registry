@@ -29,15 +29,26 @@ export const SCHEMA_DIR = join(import.meta.dirname, "..", "..", "schema");
 /** Owned by the spec; bundled as copies, since a package cannot import outside itself. */
 const SPEC_KINDS = join(import.meta.dirname, "..", "..", "..", "spec", "schemas", "kinds");
 
+/** The kind manifests' own schema, and the documents `registry validate` checks with their refs. */
+const SPEC_DOCUMENTS = [
+  "kind-manifest.schema.json",
+  "registry.schema.json",
+  "index.schema.json",
+  "versions.schema.json",
+  "artifact.schema.json",
+  "file-descriptor.schema.json",
+  "relationship.schema.json",
+  "common.schema.json",
+];
+
 /**
- * Each kind manifest's path under `schema/`, with the spec's bytes it must hold, and with it
- * every schema a manifest refers to, such as Apache Ossie's under `kinds/vendor/`.
+ * Each spec schema's path under `schema/`, with the spec's bytes it must hold: the documents,
+ * each kind manifest, and every schema a manifest refers to, such as Apache Ossie's.
  */
-export function kindCopies(): Record<string, string> {
+export function specCopies(): Record<string, string> {
   return {
-    "kind-manifest.schema.json": readFileSync(
-      join(SPEC_KINDS, "..", "kind-manifest.schema.json"),
-      "utf8",
+    ...Object.fromEntries(
+      SPEC_DOCUMENTS.map((name) => [name, readFileSync(join(SPEC_KINDS, "..", name), "utf8")]),
     ),
     ...Object.fromEntries(
       readdirSync(SPEC_KINDS, { recursive: true, encoding: "utf8" })
@@ -55,7 +66,7 @@ export function render(schema: unknown): string {
 if (process.argv[1]?.endsWith("generate.ts") === true) {
   const documents = {
     ...Object.fromEntries(Object.entries(GENERATED).map(([name, s]) => [name, render(s)])),
-    ...kindCopies(),
+    ...specCopies(),
   };
   mkdirSync(join(SCHEMA_DIR, "output"), { recursive: true });
   for (const [name, text] of Object.entries(documents)) {
