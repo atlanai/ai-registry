@@ -25,6 +25,8 @@ Downloads an adapter from the release server, checks it against the release serv
 
 After that, aireg keeps the adapter on its newest signed release: the background update check and the daemon install a newer release when the release server has one, and the daemon restarts to load it. Set `AIREG_DISABLE_UPDATE_CHECK=1` to stop this.
 
+An adapter can name the oldest aireg it runs on, as `engines.aireg`. A command that installs or loads it on an older aireg updates aireg to its channel's newest signed release, as `aireg self update` does, and runs again. When it cannot, because it is offline, the newest release is still too old, or this aireg does not update itself, such as in CI or with `AIREG_DISABLE_UPDATE_CHECK=1`, the command fails and says which version the adapter needs. A build run from source loads any adapter.
+
 An adapter runs inside aireg with your access. For an adapter aireg does not trust, it asks before installing; without a terminal, pass `--yes`. A build of aireg with no release server, such as one run from source, refuses to install.
 
 | Option | Description |
@@ -88,6 +90,7 @@ Everything `@atlanai/aireg` exports is the contract, and every export carries it
 | `configSchema` | The keys a registry's `config:` may carry for it. |
 | `auth` | `login`, and optionally `refresh`, `revoke` and `oauth`. `login` returns a `Credential` and, when the registry says who signed in, an `Identity`: a `name` and an optional `account`. `oauth` returns an `OAuthClient`: the OAuth 2.0 server's `issuer`, a public `clientId` registered there for a native app, optional `scopes`, and the loopback `ports` it registered when the server pins them. Without a token, `aireg auth login` signs in there through the browser, with PKCE and a loopback redirect, and hands what it got to `login` as `oauth`. `revoke` runs on sign-out, and for a credential with a refresh token that a new sign-in replaces. |
 | `credentialsHint`, `readOnly` | What aireg says when a person needs to set up credentials, or publishes to a registry the adapter only reads. |
+| `engines` | `aireg`: the oldest aireg that can run the adapter, a version such as `"0.2.0"` or `">=0.2.0"`. |
 | `ready` | The prerequisites it needs on this machine, which `aireg doctor` reports. |
 | `connect` | Opens a `SourceHandle` for one registry: `resolve`, `fetch` and `close`, and `publish`, `unpublish` and `localRoot` where it has them. |
 

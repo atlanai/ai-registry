@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 import { isWithin } from "#adapter/paths.ts";
-import { parseVersion } from "#adapter/semver.ts";
+import { gte, parseVersion } from "#adapter/semver.ts";
+import type { OlderCliError } from "#core/engines.ts";
 import { envName, isCI, isSet } from "#core/env.ts";
+import { AiregError } from "#core/errors.ts";
 import { canonical } from "#core/fs/realpath.ts";
 import { handOff } from "#core/process.ts";
 import { runningEntry } from "#core/release/launch.ts";
@@ -26,6 +28,8 @@ const MIN_INSTALL_TIMEOUT_MS = 600_000;
 const ASSUMED_DOWNLOAD_BYTES = 128 * 1024 * 1024;
 /** A command below the floor waits on this probe, so it stays short. */
 const PROBE_TIMEOUT_MS = 2000;
+/** Longer than the floor's probe: the command cannot run at all without this update. */
+const REQUIRED_PROBE_TIMEOUT_MS = 15_000;
 
 export function isInstalledCli(
   entry: string | undefined,
@@ -109,6 +113,54 @@ export async function applyMinimumUpdate(
   await installRelease(found, env);
   await recycle(versionBin(found.version, env), found.version);
   return { kind: "reexec", code: await reexec(found.version, argv, env) };
+}
+
+interface RequiredUpdateHooks {
+  skip?: (env: NodeJS.ProcessEnv) => boolean;
+  fetch?: typeof fetch;
+  reexec?: typeof reexec;
+}
+
+/** Installs the channel's newest release when it meets `needed`, then reruns the command on it. */
+export async function updateToRequired(
+  printer: Printer,
+  argv: string[],
+  needed: OlderCliError,
+  recycle: RecycleDaemon,
+  env: NodeJS.ProcessEnv = process.env,
+  hooks: RequiredUpdateHooks = {},
+): Promise<number> {
+  // The rerun skips, so a release that still falls short cannot loop.
+  if ((hooks.skip ?? skipMinimumUpdate)(env)) throw needed;
+  const $fetch = hooks.fetch ?? fetch;
+  const found = await probeRelease(env, $fetch, REQUIRED_PROBE_TIMEOUT_MS);
+  if (found === undefined) {
+    throw cannotUpdate(
+      needed,
+      "the release server could not be reached to update it",
+      "Check your connection, then run it again.",
+    );
+  }
+  if (!gte(found.version, needed.needs)) {
+    throw cannotUpdate(
+      needed,
+      `the newest release is ${found.version}`,
+      "Run `aireg self update` once a release that meets it is out.",
+    );
+  }
+  printer.hint(
+    `${needed.message} Updating to ${found.version}${describeSize(downloadSize(found))}.`,
+  );
+  await installRelease(found, env, $fetch);
+  await recycle(versionBin(found.version, env), found.version);
+  return (hooks.reexec ?? reexec)(found.version, argv, env);
+}
+
+function cannotUpdate(needed: OlderCliError, why: string, hint: string): AiregError {
+  return new AiregError(`${needed.message.replace(/\.$/, "")}, and ${why}.`, {
+    code: needed.code,
+    hint,
+  });
 }
 
 /** A plain spawn: the new version is another executable, and this process is the old one. */

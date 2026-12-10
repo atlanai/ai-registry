@@ -1,9 +1,10 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { beforeAll, describe, expect } from "vitest";
+import { afterEach, beforeAll, describe, expect, vi } from "vitest";
 import { ADAPTER_PROTOCOL } from "#adapter/index.ts";
-import { registerBuiltinAdapter } from "#core/adapter/load.ts";
+import { loadAdapter, registerBuiltinAdapter } from "#core/adapter/load.ts";
 import { readConfig } from "#core/config/repository.ts";
+import { OlderCliError } from "#core/engines.ts";
 import { sha256Hex } from "#core/fs/hash.ts";
 import { ADAPTER_MODULE_FILE } from "#core/product.ts";
 import { adapterDataDir, adapterModulePath } from "#core/store/paths.ts";
@@ -11,16 +12,38 @@ import { homeTest as test } from "#test/kit/fixtures.ts";
 import { installRecordPath, parseInstallRecord } from "./record.ts";
 import { adapterSpecifier, unpinAdapter, writeInstalled } from "./store.ts";
 
+// A build from source runs any adapter, so a test stands in for a released one.
+const running = vi.hoisted(() => ({ version: undefined as string | undefined }));
+
+vi.mock("#core/version.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#core/version.ts")>();
+  return {
+    ...actual,
+    get VERSION() {
+      return running.version ?? actual.VERSION;
+    },
+  };
+});
+
 // The built-in ids are the ones the composition root registers.
 beforeAll(() => {
   registerBuiltinAdapter("git", async () => ({}));
   registerBuiltinAdapter("local", async () => ({}));
 });
 
-function adapterSource(id: string, hosts: readonly string[] = ["example.test"]): string {
+afterEach(() => {
+  running.version = undefined;
+});
+
+function adapterSource(
+  id: string,
+  hosts: readonly string[] = ["example.test"],
+  aireg?: string,
+): string {
   return [
     "export default {",
     `  id: ${JSON.stringify(id)},`,
+    ...(aireg === undefined ? [] : [`  engines: { aireg: ${JSON.stringify(aireg)} },`]),
     `  displayName: ${JSON.stringify(id)},`,
     `  protocol: ${ADAPTER_PROTOCOL},`,
     '  artifactKinds: ["skill"],',
@@ -82,6 +105,40 @@ describe("adapter store", () => {
 
     await unpinAdapter("acme");
     expect(await readdir(adapterDataDir("acme"))).toEqual(["state.db"]);
+  });
+
+  test("keeps the pinned version when the new one needs a newer aireg", async () => {
+    running.version = "0.2.0";
+    await writeInstalled("acme", "1.4.0", new TextEncoder().encode(adapterSource("acme")));
+    const newer = new TextEncoder().encode(adapterSource("acme", ["example.test"], ">=0.3.0"));
+
+    const refused = writeInstalled("acme", "1.5.0", newer);
+    await expect(refused).rejects.toBeInstanceOf(OlderCliError);
+    await expect(refused).rejects.toMatchObject({
+      needs: "0.3.0",
+      message: 'The "acme" adapter needs aireg 0.3.0 or later; this is 0.2.0.',
+    });
+    expect((await readConfig()).adapters.acme).toBe(adapterSpecifier("acme", "1.4.0"));
+    expect(await readdir(adapterDataDir("acme"))).toEqual(["1.4.0"]);
+  });
+
+  test("installs an adapter whose aireg this one meets, and a build from source any", async () => {
+    running.version = "0.3.0";
+    const needs = new TextEncoder().encode(adapterSource("acme", ["example.test"], ">=0.3.0"));
+    await writeInstalled("acme", "1.5.0", needs);
+    running.version = undefined;
+    const far = new TextEncoder().encode(adapterSource("acme", ["example.test"], ">=9.0.0"));
+    await writeInstalled("acme", "1.6.0", far);
+    expect((await readConfig()).adapters.acme).toBe(adapterSpecifier("acme", "1.6.0"));
+  });
+
+  test("refuses to load an installed adapter this aireg has fallen below", async () => {
+    running.version = "0.3.0";
+    const needs = new TextEncoder().encode(adapterSource("acme", ["example.test"], ">=0.3.0"));
+    await writeInstalled("acme", "1.5.0", needs);
+    // A rollback, or an older aireg sharing the home.
+    running.version = "0.2.9";
+    await expect(loadAdapter("acme")).rejects.toMatchObject({ needs: "0.3.0" });
   });
 
   test("refuses to install a built-in adapter", async () => {
