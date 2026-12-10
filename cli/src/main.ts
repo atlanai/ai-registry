@@ -20,7 +20,6 @@ import { closest, didYouMean } from "#cli/options/suggest.ts";
 import { reportError } from "#cli/render/error.ts";
 import { flushTelemetry, noticeFirst } from "#cli/telemetry/queue.ts";
 import { sendQueued } from "#cli/telemetry/send.ts";
-import { loadAdapters } from "#core/adapter/load.ts";
 import { OlderCliError } from "#core/engines.ts";
 import { AiregError, ErrorCode, ExitCode } from "#core/errors.ts";
 import { releaseLeasesOnInterrupt } from "#core/lease/lease.ts";
@@ -209,9 +208,9 @@ async function dispatch(
     return reportError(printer, await unknownKind(name, action));
   }
   if (spec === undefined) {
-    const needed = await olderAdapter();
-    if (needed !== undefined) return await updateAndRerun(printer, argv, needed);
-    return reportError(printer, await unknownCommand(name, "Run `aireg --help` for the list."));
+    const unknown = await unknownCommand(name, "Run `aireg --help` for the list.");
+    if (unknown instanceof OlderCliError) return await updateAndRerun(printer, argv, unknown);
+    return reportError(printer, unknown);
   }
   if (kindAction) await warnHidden(printer, name);
   return runCommand(printer, argv, name, spec, rest, values);
@@ -326,12 +325,6 @@ async function runCommand(
     }
     log.close();
   }
-}
-
-/** An adapter's command is missing while the adapter needs a newer aireg; that is the cause. */
-async function olderAdapter(): Promise<OlderCliError | undefined> {
-  const { broken } = await loadAdapters().catch(() => ({ broken: [] }));
-  return broken.map(({ error }) => error).find((error) => error instanceof OlderCliError);
 }
 
 async function updateAndRerun(

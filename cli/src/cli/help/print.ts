@@ -4,6 +4,8 @@ import { allCommands, lookup, warnHidden } from "#cli/commands/index.ts";
 import { GLOBAL_OPTIONS } from "#cli/options/flags.ts";
 import { closest, didYouMean, unknownAction } from "#cli/options/suggest.ts";
 import { callingAgent } from "#cli/prompt/caller.ts";
+import { loadAdapters } from "#core/adapter/load.ts";
+import { OlderCliError } from "#core/engines.ts";
 import { AiregError, ErrorCode, ExitCode } from "#core/errors.ts";
 import type { Example, OptionSpec } from "#core/host/extend.ts";
 import { NAME } from "#core/product.ts";
@@ -34,7 +36,12 @@ const INLINE_GLOBALS = GLOBAL_OPTIONS.filter(
   .map((option) => option.short ?? option.flag)
   .join(", ");
 
+/** An adapter that needs a newer aireg adds no commands, so that is why a name is missing. */
 export async function unknownCommand(name: string, hint: string): Promise<AiregError> {
+  const { broken } = await loadAdapters();
+  const errors = broken.map(({ error }) => error);
+  const older = errors.find((error): error is OlderCliError => error instanceof OlderCliError);
+  if (older !== undefined) return older;
   const commands = await allCommands();
   const names = commands.flatMap((c) => [c.name, ...(c.aliases ?? [])]);
   const near = spacedOut(name, commands) ?? closest(name, names);
