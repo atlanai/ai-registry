@@ -145,7 +145,10 @@ describe("an update an adapter asks for", () => {
   const argv = ["sync", "--json"];
   const binary = executable("0.2.0");
 
-  function run(needed: OlderCliError, options: { home: string; online?: boolean; skip?: boolean }) {
+  function run(
+    needed: OlderCliError,
+    options: { home: string; online?: boolean; skip?: boolean; cut?: boolean },
+  ) {
     const { keys, document } = channel("0.2.0", "0.1.0", binary);
     stub.stamp = keys.stamp;
     const { printer, errors } = capturedPrinter();
@@ -166,6 +169,7 @@ describe("an update an adapter asks for", () => {
         fetch: async (input, init) => {
           fetched.push(String(input));
           if (options.online === false) throw new Error("offline");
+          if (options.cut === true && String(input).includes("/artifacts/")) return cutShort();
           return served(input, init);
         },
         reexec: async (version, args) => {
@@ -175,6 +179,21 @@ describe("an update an adapter asks for", () => {
       },
     );
     return { done, errors, fetched, recycled, reran };
+  }
+
+  /** The runtime's own words for a dropped connection, which the user should never see. */
+  function cutShort(): Response {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(binary.slice(0, 4));
+        controller.error(
+          Object.assign(new Error("socket closed; pass `verbose: true` for more"), {
+            code: "ECONNRESET",
+          }),
+        );
+      },
+    });
+    return new Response(body, { headers: { "content-length": String(binary.byteLength) } });
   }
 
   test("installs the newest release that meets it, then runs the command again on it", async ({
@@ -206,6 +225,13 @@ describe("an update an adapter asks for", () => {
       message: `The "acme" adapter needs aireg 0.2.0 or later; this is ${VERSION}, and the release server could not be reached to update it.`,
     },
     {
+      why: "the download is cut short",
+      needs: "0.2.0",
+      options: { cut: true },
+      asks: true,
+      message: `The "acme" adapter needs aireg 0.2.0 or later; this is ${VERSION}, and the download of aireg 0.2.0 failed, so nothing was changed.`,
+    },
+    {
       why: "aireg does not update itself",
       needs: "0.2.0",
       options: { skip: true },
@@ -217,6 +243,7 @@ describe("an update an adapter asks for", () => {
     async ({ needs: version, options, asks, message }, { tmp }) => {
       const { done, fetched, reran } = run(needs(version), { home: tmp, ...options });
       await expect(done).rejects.toThrow(message);
+      await expect(done).rejects.not.toThrow(/verbose/);
       await expect(stat(versionBin("0.2.0", { AIREG_HOME: tmp }))).rejects.toThrow();
       expect(reran).toEqual([]);
       expect(fetched.length > 0).toBe(asks);

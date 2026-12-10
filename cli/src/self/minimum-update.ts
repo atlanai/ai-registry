@@ -75,9 +75,12 @@ export async function installRelease(
   release: ResolvedRelease,
   env: NodeJS.ProcessEnv = process.env,
   $fetch: typeof fetch = fetch,
+  failedDownload: (error: unknown) => unknown = (error) => error,
 ): Promise<void> {
   const timeoutMs = installTimeoutMs(downloadSize(release));
-  const bytes = await downloadRelease(release, $fetch, timeoutMs);
+  const bytes = await downloadRelease(release, $fetch, timeoutMs).catch((error: unknown) => {
+    throw failedDownload(error);
+  });
   await installBinary(release.version, bytes, env);
   await pruneOld(env);
 }
@@ -151,15 +154,28 @@ export async function updateToRequired(
   printer.hint(
     `${needed.message} Updating to ${found.version}${describeSize(downloadSize(found))}.`,
   );
-  await installRelease(found, env, $fetch);
+  await installRelease(found, env, $fetch, (error) =>
+    cannotUpdate(
+      needed,
+      `the download of aireg ${found.version} failed, so nothing was changed`,
+      "Check your connection, then run it again to retry the download.",
+      error,
+    ),
+  );
   await recycle(versionBin(found.version, env), found.version);
   return (hooks.reexec ?? reexec)(found.version, argv, env);
 }
 
-function cannotUpdate(needed: OlderCliError, why: string, hint: string): AiregError {
+function cannotUpdate(
+  needed: OlderCliError,
+  why: string,
+  hint: string,
+  cause?: unknown,
+): AiregError {
   return new AiregError(`${needed.message.replace(/\.$/, "")}, and ${why}.`, {
     code: needed.code,
     hint,
+    cause,
   });
 }
 
