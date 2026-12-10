@@ -22,6 +22,20 @@ The installer downloads one self-contained binary for macOS, Linux or Windows, c
 
 The rest of this guide is written for a POSIX shell. On Windows, run it in Git Bash, or adapt each block to PowerShell.
 
+### Verify a download
+
+Each [release](https://github.com/atlanai/ai-registry/releases) lists the sha256 of every file in `SHA256SUMS`, and carries a build provenance attestation that the release workflow signed. To check a binary you download yourself, such as `aireg-linux-amd64`, compare it with `SHA256SUMS`, then verify its attestation with the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh release download --repo atlanai/ai-registry \
+  --pattern aireg-linux-amd64 --pattern SHA256SUMS --pattern 'aireg-*.sigstore.json'
+grep ' aireg-linux-amd64$' SHA256SUMS | sha256sum -c -
+gh attestation verify aireg-linux-amd64 --repo atlanai/ai-registry \
+  --signer-workflow atlanai/ai-registry/.github/workflows/release.yml
+```
+
+`gh release download` takes the latest release; pass its tag, such as `aireg-v0.1.0`, for another. On macOS, use `shasum -a 256 -c -` in place of `sha256sum -c -`. To verify without asking GitHub for the attestation, add `--bundle` with the release's `aireg-<version>.sigstore.json`, which holds the same attestation.
+
 ## Create your first registry
 
 To create your first registry, run:
