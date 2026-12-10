@@ -63,7 +63,7 @@ The target's own commands that list what aireg placed. `devin.test.ts` runs them
   ```text
   /pr-review [user,model] (./.registry/artifacts/acme/engineering/skills/pr-review) - Review a pull request for correctness, clarity, and test coverage, and leave findings ranked by severity. Uses a checklist and a scoring rubric.
   ```
-- `devin doctor` (same page: "It reports which [custom subagent](/cli/subagents#custom-subagents) profiles loaded"). After `aireg add` of that registry's `reviewer` agent:
+- `devin doctor` (same page: "It reports which [custom subagent](https://docs.devin.ai/cli/subagents#custom-subagents) profiles loaded"). After `aireg add` of that registry's `reviewer` agent:
   ```text
   pass  custom subagent profiles   1 profile(s) loaded: reviewer
   ```
