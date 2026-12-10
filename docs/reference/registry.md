@@ -130,13 +130,16 @@ JSON output: `{"ok": true, "data": {"root": "...", "added": [...], "moved": [...
 
 Checks a registry against the file spec and reports every problem it finds, each with how to fix it. It checks that:
 
-- `registry.json` can be read and lists the `files` capability, and `index.json` is current
+- `registry.json` can be read, lists the `files` capability, and has a `blob_url` that stays inside the registry, and `index.json` is current
+- `registry.json`, `index.json`, each `versions.json` and each `artifact.json` satisfy their [file spec schemas](https://github.com/atlanai/ai-registry/tree/main/spec/schemas), and each `artifact.json` names the kind, namespace, name and version of the folder it is in
+- `index.json` lists each artifact once and each `versions.json` lists each version once
 - `index.json` and each `versions.json` agree on every artifact's `latest` and digest, every artifact `index.json` lists has a `versions.json`, each `versions.json` names the folder it is in, and `latest` is the newest active release
 - every version a `versions.json` lists, yanked or not, still has its folder
 - each artifact is of a kind the registry holds, has the files that kind needs, and holds no symlink and no file that may hold credentials
 - each artifact's front matter is valid, has no `TODO` left in it, and its `name` matches its folder
 - each semantic model satisfies the Apache Ossie schema for the `version` it declares
 - each [dependency](kinds.md#dependencies) names a version the registry holds
+- each version has at most one [`derived_from`](kinds.md#derivation) edge, to a source of its own kind, only that edge carries `registry_url` or `digest`, an edge with `registry_url` also carries `digest`, and a `digest` for a source this registry holds is that source's content digest
 - each locally served kind manifest satisfies the manifest schema and JSON Schema Draft 2020-12, with its local references resolved
 - no released version was changed or deleted after it was released, and every released version is still listed in `versions.json` with its digest. To withdraw a release, set `"yanked": true` on it in `versions.json` instead.
 

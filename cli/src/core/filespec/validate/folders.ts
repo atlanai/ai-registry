@@ -5,7 +5,7 @@ import { isRecord } from "#adapter/fields.ts";
 import { hashRegular } from "#adapter/files.ts";
 import { readJson } from "#adapter/filespec/documents.ts";
 import { rootReader } from "#adapter/filespec/folder.ts";
-import { ENVELOPE } from "#adapter/filespec/names.ts";
+import { ENVELOPE, versionDir } from "#adapter/filespec/names.ts";
 import { isRemote, locatorOf } from "#adapter/filespec/resolve.ts";
 import { contentDigest, type Envelope } from "#adapter/index.ts";
 import { MCP_SERVER_ENTRY } from "#adapter/kinds.ts";
@@ -29,6 +29,7 @@ import { serverVersion } from "#core/filespec/mcp-server.ts";
 import { check } from "#core/filespec/schema.ts";
 import { authored, refusal } from "#core/fs/tree.ts";
 import { type Problem, textAt, unparsed } from "./read.ts";
+import { shapeProblems } from "./shape.ts";
 
 /** What `<kind> init` could not fill in, and an author has not yet. */
 const PLACEHOLDER = "TODO";
@@ -178,6 +179,7 @@ export async function folderProblems(
   }
 
   problems.push(...unwritable(where, readable));
+  problems.push(...(await edgeProblems(root, folder, readable, context)));
 
   const releasedHere = released.get(where);
   if (releasedHere !== undefined) {
@@ -192,6 +194,8 @@ export async function folderProblems(
 
   const pinned = await listed(root, folder, listings);
   if (!pinned.has(folder.version)) return { problems, stale: true };
+  // Indexing writes an unlisted version's envelope from its folder, so only a listed one is held to it.
+  problems.push(...headerProblems(folder, readable));
   if (releasedHere !== undefined) return { problems, stale: false };
   // Released: the envelope must still describe exactly the bytes it was released with.
   const drift = await drifted(root, where, envelope, blobUrl, present, pinned.get(folder.version));
@@ -251,6 +255,8 @@ interface FolderContext {
   restoreFrom: string;
   /** Each artifact's newest version folder, the one a bump copies. */
   newest: ReadonlyMap<string, string>;
+  /** This root's own `registry.json` `url`, which a `derived_from` edge may name. */
+  url: string | undefined;
 }
 
 // The drift check reports an envelope that will not read.
@@ -261,6 +267,99 @@ function dependsOn(envelope: unknown): string[] {
     const { rel_type: type, to } = (edge ?? {}) as { rel_type?: unknown; to?: unknown };
     return type === "depends_on" && typeof to === "string" ? [to] : [];
   });
+}
+
+/** Section 3.4: the envelope's shape, and a header that names the folder it sits in. */
+function headerProblems(folder: Folder, envelope: unknown): Problem[] {
+  // The drift check reports an envelope that is missing or will not read.
+  if (envelope === undefined) return [];
+  const at = `${folder.at}/${ENVELOPE}`;
+  const problems = shapeProblems("artifact", envelope).map((message) => ({ path: at, message }));
+  if (!isRecord(envelope)) return problems;
+  const metadata = isRecord(envelope.metadata) ? envelope.metadata : {};
+  const header: [string, unknown, string][] = [
+    ["kind", envelope.kind, folder.kind],
+    ["metadata.namespace", metadata.namespace, folder.namespace],
+    ["metadata.name", metadata.name, folder.name],
+    ["metadata.version", metadata.version, folder.version],
+  ];
+  for (const [field, value, path] of header) {
+    // The schema already says a missing one is required.
+    if (value === undefined || value === path) continue;
+    problems.push({
+      path: at,
+      message: `${field} is ${String(value)}, but its folder says ${path}`,
+    });
+  }
+  return problems;
+}
+
+/** Section 3.4.1: at most one source, of the version's own kind, and pinned where it is held. */
+async function edgeProblems(
+  root: string,
+  folder: Folder,
+  envelope: unknown,
+  context: Pick<FolderContext, "held" | "url">,
+): Promise<Problem[]> {
+  const edges =
+    isRecord(envelope) && Array.isArray(envelope.relationships) ? envelope.relationships : [];
+  const records = edges.filter(isRecord);
+  const messages: string[] = [];
+  const sources = records.filter((edge) => edge.rel_type === "derived_from").length;
+  if (sources > 1) {
+    messages.push(`has ${sources} derived_from edges, and a version has at most one source`);
+  }
+  for (const edge of records)
+    messages.push(...(await edgeProblem(root, folder.kind, edge, context)));
+  return messages.map((message) => ({ path: folder.at, message }));
+}
+
+async function edgeProblem(
+  root: string,
+  kind: string,
+  edge: Record<string, unknown>,
+  { held, url }: Pick<FolderContext, "held" | "url">,
+): Promise<string[]> {
+  const { rel_type: type, to, registry_url: source, digest } = edge;
+  if (type !== "derived_from") {
+    // A reader that predates these fields would resolve the edge here and check no digest.
+    return ["registry_url", "digest"]
+      .filter((field) => edge[field] !== undefined)
+      .map(
+        (field) => `has a ${String(type)} edge with ${field}, which only a derived_from edge takes`,
+      );
+  }
+  // The schema reports a `to` that is not a ref.
+  if (typeof to !== "string") return [];
+  const problems: string[] = [];
+  if (to.split("/")[1] !== kind) {
+    problems.push(`is derived from ${to}, which is not of kind ${kind}`);
+  }
+  if (source !== undefined && digest === undefined) {
+    problems.push(`is derived from ${to} at a registry_url, so its edge needs the source's digest`);
+  }
+  // A registry_url equal to this root's own url names this root.
+  if (source !== undefined && source !== url) return problems;
+  if (typeof digest !== "string" || !held.has(to)) return problems;
+  const actual = await contentDigestOf(root, to);
+  if (actual !== undefined && actual !== digest) {
+    problems.push(`is derived from ${to}, whose content digest is ${actual}, not ${digest}`);
+  }
+  return problems;
+}
+
+/** The content digest of a version this root holds, by its ref; its own checks report a bad one. */
+async function contentDigestOf(root: string, ref: string): Promise<string | undefined> {
+  const [path = "", version = ""] = ref.split("@");
+  const [namespace = "", kind = "", name = ""] = path.split("/");
+  const at = `${versionDir(namespace, kind, name, version)}/${ENVELOPE}`;
+  const envelope = await readJson(rootReader(root), at).catch(() => undefined);
+  if (!isRecord(envelope) || !isRecord(envelope.metadata)) return undefined;
+  try {
+    return contentDigest(envelope as unknown as Envelope);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Described paths no client writes, by the grammar every reader enforces. */
