@@ -30,7 +30,7 @@ export interface Artifact {
   envelope: Envelope;
   /** A client view of a namespace, never a kind on the wire. */
   group?: string | undefined;
-  /** As npm `engines`: the oldest aireg that can install this artifact. */
+  /** In `aireg`, the oldest aireg that can install this artifact. */
   engines?: { aireg?: string } | undefined;
   /** One per `envelope.files` entry. */
   files: readonly FileRef[];
