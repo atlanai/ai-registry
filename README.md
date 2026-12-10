@@ -75,7 +75,7 @@ aireg add ai-registry/aireg -g
 The ai-registry project currently includes:
 
 - **[Registry file spec](spec/file-spec.md).** The specification you can use to implement an agent registry, with its JSON Schemas.
-- **[aireg](cli/README.md).** A CLI client for the specification that creates registries, publishes to them and installs from them into Claude Code, Codex and Cursor.
+- **[aireg](cli/README.md).** A CLI client for the specification that creates registries, publishes to them and installs from them into Claude Code, Codex, Cursor and [other coding agents](https://atlanai.github.io/ai-registry/reference/targets/#supported-targets).
 - **[Example registries](examples/README.md) and [checks](tools/)** you can use to verify a registry against the spec.
 
 The spec is a draft (v0.1) and aireg hasn't reached 1.0, so both may still make breaking changes. We plan to add a catalog API for creating, federating and governing registries, and an MCP server that lets an agent read a registry directly.

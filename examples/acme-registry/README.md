@@ -1,6 +1,6 @@
 # acme-registry
 
-A complete file-spec root in one directory. Three kinds, one namespace, one blob, and every digest real. Clone it as a repository and it is a registry; read it from disk and it is a registry. Served from a static file host it is a registry under the file spec too, though no client reads an HTTPS root yet: aireg reads folders and git repositories.
+A complete file-spec root in one directory. Four kinds, one namespace, one blob, and every digest real. Clone it as a repository and it is a registry; read it from disk and it is a registry. Served from a static file host it is a registry under the file spec too, though no client reads an HTTPS root yet: aireg reads folders and git repositories.
 
 ```
 registry.json                                        discovery: kind registry, slug acme

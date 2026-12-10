@@ -11,7 +11,7 @@ ai-registry is an open specification for agent registries. A registry is a folde
 repository that holds skills and agents, every version of each and their digests, laid out
 by the [file spec](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md).
 aireg is a CLI client for it. It creates registries, publishes to them and installs from
-them into Claude Code, Codex and Cursor.
+them into Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and other coding agents.
 
 aireg asks no questions when it runs inside a coding agent. Reuse the user's stated choices
 and authorization; ask only for missing decisions or actions they have not approved.

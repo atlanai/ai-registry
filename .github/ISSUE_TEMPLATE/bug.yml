@@ -84,6 +84,11 @@ body:
         - Claude Code
         - Codex
         - Cursor
+        - GitHub Copilot
+        - Gemini CLI
+        - OpenCode
+        - Devin
+        - Another coding agent (name it under Anything else)
         - Another agent that reads .agents
         - No coding agent
 
