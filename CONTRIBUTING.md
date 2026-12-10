@@ -73,7 +73,8 @@ Run the hook regression tests with `python3 -m unittest discover -s tools -p tes
 python3 tools/check.py examples/acme-registry    # verify a registry against the spec, recomputing every digest
 python3 tools/check.py examples/aireg
 python3 tools/check_schemas.py                   # check spec/schemas/ and validate the examples against them
-python3 -m unittest discover -s tools -p test_check.py   # regression tests for check.py
+python3 -m unittest discover -s tools -p 'test_*.py'     # regression tests for the tools, check.py included
+python3 tools/check_links.py                     # check local links in every Markdown file
 ```
 
 All of these use only the standard library, but `check_schemas.py` validates the examples only when `jsonschema` is installed, and their YAML native files only when PyYAML is. Install the pinned versions with `python3 -m pip install -r tools/requirements.txt`; CI passes `--require-jsonschema`, so a missing module fails there instead of skipping. Run them when you change the specification, the schemas, an example, or `check.py`.
