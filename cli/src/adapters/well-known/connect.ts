@@ -4,9 +4,11 @@ import {
   type Artifact,
   buildEnvelope,
   describeFile,
+  failureFromStatus,
   quoted,
   type Resolution,
   registryNameFromLocation,
+  retryAfterMs,
   type SourceContext,
   type SourceHandle,
   sha256,
@@ -14,6 +16,7 @@ import {
 } from "#adapter/index.ts";
 import { SKILL_ENTRY } from "#adapter/kinds.ts";
 import { readFrontmatter, textField } from "#adapter/layouts/frontmatter.ts";
+import { retrying } from "#adapter/retry.ts";
 import { unpack } from "./archive.ts";
 import { fail } from "./errors.ts";
 
@@ -157,20 +160,80 @@ function indexUrls(location: string): URL[] {
 
 type Files = Map<string, { bytes: Uint8Array; executable: boolean }>;
 
-// No credentials and no cookies: a site's index is public, whatever host an entry names.
+/** A busy or failing server's answer, held so the last one is returned once the tries run out. */
+class Busy extends Error {
+  readonly status: number;
+  readonly retryAfterMs: number | undefined;
+
+  constructor(status: number, retryAfterMs: number | undefined) {
+    super(`answered ${status}`);
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/** What Node and Bun call a connection that was refused or dropped, which may hold next time. */
+const DROPPED = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ECONNABORTED",
+  "EPIPE",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "ConnectionRefused",
+  "ConnectionClosed",
+]);
+
 async function fetchBytes(
   context: SourceContext,
   url: URL,
   limit: number,
 ): Promise<{ status: number; bytes: Uint8Array }> {
   if (!isSecure(url)) throw fail("invalid", `${url.href} has no transport security.`);
+  // One timeout for every try, so retrying never makes a request take longer than it may.
   const signal = AbortSignal.any([context.signal, AbortSignal.timeout(context.limits.timeoutMs)]);
+  try {
+    return await retrying(() => fetchOnce(context, url, limit, signal), {
+      retries: context.limits.retries,
+      transient: (error) => error instanceof Busy || dropped(error),
+      signal: context.signal,
+      deadline: Date.now() + context.limits.timeoutMs,
+    });
+  } catch (error) {
+    if (error instanceof Busy) return { status: error.status, bytes: new Uint8Array() };
+    throw error;
+  }
+}
+
+function dropped(error: unknown): boolean {
+  let at = error;
+  for (let depth = 0; depth < 4 && typeof at === "object" && at !== null; depth += 1) {
+    const { code, cause } = at as { code?: unknown; cause?: unknown };
+    if (typeof code === "string" && DROPPED.has(code)) return true;
+    at = cause;
+  }
+  return false;
+}
+
+// No credentials and no cookies: a site's index is public, whatever host an entry names.
+async function fetchOnce(
+  context: SourceContext,
+  url: URL,
+  limit: number,
+  signal: AbortSignal,
+): Promise<{ status: number; bytes: Uint8Array }> {
   let response: Response;
   try {
     response = await fetch(url, { signal, credentials: "omit", redirect: "follow" });
   } catch (error) {
     if (context.signal.aborted) throw error;
-    throw fail("unavailable", `Could not read ${url.href}: ${messageOf(error)}.`);
+    throw fail("unavailable", `Could not read ${url.href}: ${messageOf(error)}.`, {
+      cause: error,
+    });
   }
   const landed = new URL(response.url || url.href);
   if (!isSecure(landed)) {
@@ -178,6 +241,10 @@ async function fetchBytes(
       "invalid",
       `${url.href} sent aireg to ${landed.href}, which has no transport security.`,
     );
+  }
+  if (failureFromStatus(response.status) === "unavailable") {
+    await response.body?.cancel().catch(() => {});
+    throw new Busy(response.status, retryAfterMs(response.headers));
   }
   if (!response.ok) return { status: response.status, bytes: new Uint8Array() };
   const bytes = await bodyWithin(response, limit, url);

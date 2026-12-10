@@ -2,10 +2,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 import { test } from "#test/kit/fixtures.ts";
 import { gitEnv } from "./env.ts";
-import { attempts } from "./transport.ts";
+import { GitError, type GitLimits } from "./exec.ts";
+import { attempts, overLadder } from "./transport.ts";
 import { parseSource } from "./url.ts";
 
 /** A PATH with a `gh` on it, so the ladder offers the gh rung where it may. */
@@ -93,5 +94,69 @@ describe.skipIf(process.platform === "win32")("the gh rung", () => {
     expect(filled.stdout).toContain("password=from-gh");
     expect(filled.stdout).not.toContain("from-store");
     expect(existsSync(join(tmp, "planted.ran"))).toBe(false);
+  });
+});
+
+describe("a transport that fails for now", () => {
+  const spec = parseSource("https://git.example.com/acme/kit");
+  const busy = () =>
+    new GitError("unavailable", "The requested URL returned error: 503", {
+      stderr:
+        "fatal: unable to access 'https://git.example.com/acme/kit.git/': The requested URL returned error: 503\n",
+    });
+
+  /** Walks the ladder on a fake clock, recording the rung of each try. */
+  async function walk(
+    fail: (tries: number) => Error | undefined,
+    limits: GitLimits = { timeoutMs: 60_000, retries: 3 },
+  ): Promise<{ outcome: unknown; tries: string[] }> {
+    const tries: string[] = [];
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const walked = overLadder(spec, limits, async (attempt) => {
+        tries.push(attempt.label);
+        const error = fail(tries.length);
+        if (error !== undefined) throw error;
+        return "fetched";
+      }).catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      return { outcome: await walked, tries };
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  test("is tried again on the same rung", async () => {
+    const { outcome, tries } = await walk((n) => (n === 1 ? busy() : undefined));
+    expect(outcome).toBe("fetched");
+    expect(tries).toEqual(["https", "https"]);
+  });
+
+  test("moves to the next rung once its retries run out", async () => {
+    const { outcome, tries } = await walk((n) => (n <= 4 ? busy() : undefined));
+    expect(outcome).toBe("fetched");
+    expect(tries).toEqual(["https", "https", "https", "https", "ssh"]);
+  });
+
+  test.for([
+    ["a refusal", "unauthorized", ["https", "ssh"]],
+    ["a missing repository", "not_found", ["https"]],
+  ] as const)("is not retried after %s", async ([, failure, rungs]) => {
+    const { outcome, tries } = await walk(() => new GitError(failure, "no", { stderr: "" }));
+    expect(outcome).toMatchObject({ failure });
+    expect(tries).toEqual(rungs);
+  });
+
+  test("is not retried once the run is aborted", async () => {
+    const controller = new AbortController();
+    const { outcome, tries } = await walk(
+      () => {
+        controller.abort();
+        return busy();
+      },
+      { timeoutMs: 60_000, retries: 3, signal: controller.signal },
+    );
+    expect(outcome).toBeInstanceOf(GitError);
+    expect(tries).toEqual(["https"]);
   });
 });
