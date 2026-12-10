@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { describe, expect, test } from "vitest";
 import { Operations, UiError } from "#cli/ui/operations.ts";
@@ -235,4 +235,66 @@ describe("reading an installed file", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  test.each([
+    ["mcp_server", "server.json", '{"name":"issue-tracker"}\n', true],
+    ["mcp_server", "server.json", '{"name":"local-mcp"}\n', false],
+    ["plugin", ".claude-plugin/plugin.json", '{"name":"deploy-kit"}\n', true],
+    ["plugin", "plugin.json", '{"name":"deploy-kit"}\n', false],
+  ] as const)(
+    "reads an installed %s entry %s without falling back to show",
+    async (kind, entry, body, listed) => {
+      const dir = await tempDir(`ui-${kind}-`);
+      try {
+        const targetFile = join(dir, entry);
+        await mkdir(dirname(targetFile), { recursive: true });
+        await writeFile(targetFile, body, "utf8");
+        const artifact: KeptArtifact = {
+          key: `acme/engineering/${kind}/sample`,
+          name: "sample",
+          namespace: "engineering",
+          registry: "acme",
+          kind,
+          version: "0.1.0",
+          installedVersion: "0.1.0",
+          description: "Sample artifact.",
+          state: listed ? "ok" : "unpublished",
+          detail: "",
+          digest: "sha256:abc",
+          diskDigest: "sha256:abc",
+          path: "~/.registry/artifacts/acme/engineering/sample",
+          links: [],
+          harnesses: [],
+          listed,
+          carriedBy: undefined,
+          copy: dir,
+          installedKey: listed ? `acme/engineering/${kind}/sample` : undefined,
+          local: !listed,
+        };
+        const sampleReader = {
+          read: async () => ({
+            root: dir,
+            console: { scope: "project" },
+            artifacts: [artifact],
+          }),
+        } as unknown as PageReader;
+        const { start, launched } = dryRuns();
+        const operations = new Operations(
+          sampleReader,
+          () => {},
+          () => {},
+          { start },
+        );
+
+        await expect(operations.file(artifact.key)).resolves.toEqual({
+          key: artifact.key,
+          text: body,
+          from: "installed",
+        });
+        expect(launched).toEqual([]);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

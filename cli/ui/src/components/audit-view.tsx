@@ -6,10 +6,6 @@ import { Dashboard, EmptyRow, Metric, Metrics, Section, Table } from "./dashboar
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
 
-function clip(text: string): string {
-  return text.length > 48 ? `${text.slice(0, 47)}…` : text;
-}
-
 const LEAD =
   "Artifacts edited after install, links that are missing or point elsewhere, and work written here that no registry holds yet.";
 
@@ -66,7 +62,8 @@ export function AuditView({
             </EmptyRow>
           )}
           {rows.map((artifact) => {
-            const next = nextStep(artifact, state) ?? "";
+            const step = nextStep(artifact, state);
+            const command = step?.command;
             return (
               <tr key={artifact.key}>
                 <td>
@@ -101,13 +98,20 @@ export function AuditView({
                   {artifact.path || "-"}
                 </td>
                 <td>
-                  <Button
-                    className="px-[7px] py-[3px] text-[11px]"
-                    title={next}
-                    onClick={() => copy(next)}
-                  >
-                    {copied === next ? "Copied" : clip(next)}
-                  </Button>
+                  {command !== undefined ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        className="px-[7px] py-[3px] font-mono text-[11px]"
+                        title={`Copy ${command}`}
+                        onClick={() => copy(command)}
+                      >
+                        {copied === command ? "Copied" : command}
+                      </Button>
+                      <span className="text-[12px] text-muted">{step?.note}</span>
+                    </div>
+                  ) : (
+                    <span className="text-[12px] text-muted">{step?.note ?? "-"}</span>
+                  )}
                 </td>
               </tr>
             );

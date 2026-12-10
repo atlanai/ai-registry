@@ -1,7 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { basename, dirname } from "node:path";
 import { readRegular } from "#adapter/files.ts";
-import { SEMANTIC_MODEL_ENTRIES, SKILL_ENTRY } from "#adapter/kinds.ts";
+import {
+  MCP_SERVER_ENTRY,
+  PLUGIN_MANIFESTS,
+  SEMANTIC_MODEL_ENTRIES,
+  SKILL_ENTRY,
+} from "#adapter/kinds.ts";
 import { sanitizeText } from "#adapter/text.ts";
 import type { AddResult } from "#cli/commands/add/result.ts";
 import type { DoctorResult } from "#cli/commands/doctor/result.ts";
@@ -416,6 +421,18 @@ function installedFiles(artifact: KeptArtifact): readonly [string, string][] {
   if (artifact.kind === "skill") return [[artifact.copy, SKILL_ENTRY]];
   if (artifact.kind === "semantic_model") {
     return SEMANTIC_MODEL_ENTRIES.map((file) => [artifact.copy, file]);
+  }
+  if (artifact.kind === "mcp_server") {
+    return [
+      [artifact.copy, "README.md"],
+      [artifact.copy, MCP_SERVER_ENTRY],
+    ];
+  }
+  if (artifact.kind === "plugin") {
+    return [
+      [artifact.copy, "README.md"],
+      ...PLUGIN_MANIFESTS.map((file): [string, string] => [artifact.copy, file]),
+    ];
   }
   return [[artifact.copy, "README.md"]];
 }
