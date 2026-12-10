@@ -13,8 +13,9 @@ run `pnpm run schema`. A test fails if these drift from them.
 | [target.schema.json](target.schema.json) | `~/.aireg/targets/<id>.json`, a target of your own |
 | [kinds/agent.json](kinds/agent.json), [kinds/skill.json](kinds/skill.json) | Copies of the file spec's kind manifests in [`spec/schemas/kinds`](../../spec/schemas/kinds), which the CLI bundles; edit the spec's copy |
 | [output/](output) | The `data` each command prints under `--json`, one document per command with an entry per action |
+| `registry.schema.json`, `index.schema.json`, `versions.schema.json`, `artifact.schema.json` and the schemas they refer to | Copies of the file spec's document schemas, which `aireg registry validate` checks a registry against; edit the spec's copy |
 
-These describe the CLI's own files. The registry documents an artifact is
+The others describe the CLI's own files. The registry documents an artifact is
 published as - `registry.json`, `index.json`, `versions.json`, `artifact.json` -
 are the file spec's, and their schemas live in [`spec/schemas`](../../spec/schemas).
 
