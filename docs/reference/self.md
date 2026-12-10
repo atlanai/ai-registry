@@ -29,7 +29,7 @@ Only an installed aireg updates itself. A build from source doesn't.
 | `--check` | Say whether a newer release is available, and install nothing. |
 | `--dry-run` | Print what would be installed, and install nothing. |
 | `--force` | Install the newest release even if it is already installed. |
-| `--rollback` | Go back to the version installed before this one. |
+| `--rollback` | Go back to the version installed before this one. A command whose adapter needs the newer version switches back to it. |
 
 ## aireg self uninstall
 

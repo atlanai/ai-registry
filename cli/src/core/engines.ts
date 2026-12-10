@@ -11,7 +11,7 @@ import { VERSION } from "./version.ts";
 export function parseEngine(raw: string): string | undefined {
   const trimmed = raw.trim();
   const body = trimmed.startsWith(">=") ? trimmed.slice(2).trim() : trimmed;
-  // npm's engines take `v0.3.0` too, so the shared strict parser gets it bare.
+  // `v0.3.0` is accepted too, so the shared strict parser gets it bare.
   const version = parseVersion(body.replace(/^v(?=\d)/, ""));
   if (version === undefined || version.prerelease.length > 0) return undefined;
   return formatVersion(version);
@@ -28,6 +28,21 @@ export function unmetEngine(current: string, engine: string | undefined): string
   if (min === undefined) return undefined;
   if (gte(current, min)) return undefined;
   return `needs aireg ${min} or later; this CLI is ${current}`;
+}
+
+/** A command that hits this updates aireg to `needs` and runs again, where it can. */
+export class OlderCliError extends AiregError {
+  readonly subject: string;
+  readonly needs: string;
+
+  constructor(subject: string, needs: string) {
+    super(`${subject} needs aireg ${needs} or later; this is ${VERSION}.`, {
+      hint: "Run `aireg self update`.",
+    });
+    this.name = "OlderCliError";
+    this.subject = subject;
+    this.needs = needs;
+  }
 }
 
 /** Strictly older by SemVer precedence; false when either is not a version. */

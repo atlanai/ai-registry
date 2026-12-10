@@ -30,7 +30,7 @@ export interface Artifact {
   envelope: Envelope;
   /** A client view of a namespace, never a kind on the wire. */
   group?: string | undefined;
-  /** As npm `engines`: the oldest aireg that can install this artifact. */
+  /** In `aireg`, the oldest aireg that can install this artifact. */
   engines?: { aireg?: string } | undefined;
   /** One per `envelope.files` entry. */
   files: readonly FileRef[];
@@ -389,6 +389,8 @@ export interface SourceAdapter {
    * registry's name; `instead` is a lowercase clause in which `{how}` is the command to run.
    */
   readonly readOnly?: { message: string; instead: string };
+  /** In `aireg`, the oldest aireg that can run this adapter; an older one updates itself first. */
+  readonly engines?: { readonly aireg?: string };
   /** What this adapter needs present before it can serve anything. */
   ready?(): Promise<readonly Readiness[]>;
   connect(context: SourceContext): Promise<SourceHandle>;

@@ -20,6 +20,7 @@ import { closest, didYouMean } from "#cli/options/suggest.ts";
 import { reportError } from "#cli/render/error.ts";
 import { flushTelemetry, noticeFirst } from "#cli/telemetry/queue.ts";
 import { sendQueued } from "#cli/telemetry/send.ts";
+import { OlderCliError } from "#core/engines.ts";
 import { AiregError, ErrorCode, ExitCode } from "#core/errors.ts";
 import { releaseLeasesOnInterrupt } from "#core/lease/lease.ts";
 import { LogLevelError } from "#core/log/level.ts";
@@ -35,7 +36,7 @@ import { Printer } from "#core/term/printer.ts";
 import { NODE_REQUIREMENT, nodeTooOld, VERSION, versionInfo } from "#core/version.ts";
 import { extensionHost } from "#daemon/extension-host.ts";
 import { recycleDaemon } from "#daemon/process/lifecycle.ts";
-import { applyMinimumUpdate } from "#self/minimum-update.ts";
+import { applyMinimumUpdate, updateToRequired } from "#self/minimum-update.ts";
 import { removeAfterExit } from "#self/remove-after-exit.ts";
 import { hintUpdate, refreshUpdates, scheduleUpdateCheck } from "#self/update-check.ts";
 
@@ -207,7 +208,9 @@ async function dispatch(
     return reportError(printer, await unknownKind(name, action));
   }
   if (spec === undefined) {
-    return reportError(printer, await unknownCommand(name, "Run `aireg --help` for the list."));
+    const unknown = await unknownCommand(name, "Run `aireg --help` for the list.");
+    if (unknown instanceof OlderCliError) return await updateAndRerun(printer, argv, unknown);
+    return reportError(printer, unknown);
   }
   if (kindAction) await warnHidden(printer, name);
   return runCommand(printer, argv, name, spec, rest, values);
@@ -308,6 +311,9 @@ async function runCommand(
   } catch (error) {
     // The printer says one line to the human; this keeps the cause.
     command.error("command failed", { error, durationMs: Date.now() - startedAtMs });
+    if (error instanceof OlderCliError && name !== "self") {
+      return await updateAndRerun(printer, argv, error);
+    }
     return reportError(printer, error);
   } finally {
     // As above: scheduling the check never changes how the command ended.
@@ -318,6 +324,18 @@ async function runCommand(
       await flushTelemetry();
     }
     log.close();
+  }
+}
+
+async function updateAndRerun(
+  printer: Printer,
+  argv: string[],
+  needed: OlderCliError,
+): Promise<ExitCode> {
+  try {
+    return (await updateToRequired(printer, argv, needed, recycleDaemon)) as ExitCode;
+  } catch (error) {
+    return reportError(printer, error);
   }
 }
 

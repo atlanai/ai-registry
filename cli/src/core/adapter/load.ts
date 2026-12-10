@@ -1,5 +1,6 @@
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isRecord } from "#adapter/fields.ts";
 import {
   ADAPTER_PROTOCOL,
   type Dispatch,
@@ -7,6 +8,7 @@ import {
   type SourceLimits,
 } from "#adapter/index.ts";
 import { isLocalPath } from "#adapter/paths.ts";
+import { gte } from "#adapter/semver.ts";
 import { list, quoted, withoutCredentials } from "#adapter/text.ts";
 import {
   assertInstallRecord,
@@ -14,8 +16,11 @@ import {
   readInstallRecord,
 } from "#core/adapter/installed/record.ts";
 import { readConfig } from "#core/config/repository.ts";
+import { OlderCliError, parseEngine } from "#core/engines.ts";
 import { AiregError, ErrorCode } from "#core/errors.ts";
+import { NAME } from "#core/product.ts";
 import { toolHome } from "#core/store/paths.ts";
+import { isSourceVersion, VERSION } from "#core/version.ts";
 import type { SourceConfig } from "./identity.ts";
 
 type Loader = () => Promise<unknown>;
@@ -67,7 +72,25 @@ function validate(module: unknown, id: string, where: string): SourceAdapter {
       { code: ErrorCode.Invalid },
     );
   }
+  refuseOlderCli(adapter);
   return adapter;
+}
+
+/** The adapter bundles the kernel it was built with, but this CLI runs its jobs and daemon. */
+function refuseOlderCli(adapter: SourceAdapter): void {
+  const engines: unknown = adapter.engines;
+  const raw = isRecord(engines) ? engines[NAME] : engines;
+  if (raw === undefined) return;
+  // Strict, as for an artifact: an ignored range would let it load on any aireg.
+  const needs = typeof raw === "string" ? parseEngine(raw) : undefined;
+  if (needs === undefined) {
+    throw new AiregError(
+      `The ${quoted(adapter.id)} adapter's \`engines.${NAME}\` must be a plain version such as 0.3.0.`,
+      { code: ErrorCode.Invalid },
+    );
+  }
+  if (isSourceVersion(VERSION) || gte(VERSION, needs)) return;
+  throw new OlderCliError(`The ${quoted(adapter.id)} adapter`, needs);
 }
 
 function looksLikeAdapter(value: unknown): value is SourceAdapter {

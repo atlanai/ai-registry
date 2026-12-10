@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 import { isWithin } from "#adapter/paths.ts";
-import { parseVersion } from "#adapter/semver.ts";
+import { gte, parseVersion } from "#adapter/semver.ts";
+import type { OlderCliError } from "#core/engines.ts";
 import { envName, isCI, isSet } from "#core/env.ts";
+import { AiregError } from "#core/errors.ts";
 import { canonical } from "#core/fs/realpath.ts";
 import { handOff } from "#core/process.ts";
 import { runningEntry } from "#core/release/launch.ts";
@@ -9,7 +11,7 @@ import { cliRoot, versionBin } from "#core/release/layout.ts";
 import { needsMinimumUpdate } from "#core/release/minimum.ts";
 import type { Printer } from "#core/term/printer.ts";
 import { isSourceVersion, VERSION } from "#core/version.ts";
-import { installBinary, pruneOld } from "./install.ts";
+import { installBinary, installedAtLeast, pruneOld, switchTo } from "./install.ts";
 import {
   describeSize,
   downloadRelease,
@@ -26,6 +28,8 @@ const MIN_INSTALL_TIMEOUT_MS = 600_000;
 const ASSUMED_DOWNLOAD_BYTES = 128 * 1024 * 1024;
 /** A command below the floor waits on this probe, so it stays short. */
 const PROBE_TIMEOUT_MS = 2000;
+/** Longer than the floor's probe: the command cannot run at all without this update. */
+const REQUIRED_PROBE_TIMEOUT_MS = 15_000;
 
 export function isInstalledCli(
   entry: string | undefined,
@@ -71,9 +75,12 @@ export async function installRelease(
   release: ResolvedRelease,
   env: NodeJS.ProcessEnv = process.env,
   $fetch: typeof fetch = fetch,
+  failedDownload: (error: unknown) => unknown = (error) => error,
 ): Promise<void> {
   const timeoutMs = installTimeoutMs(downloadSize(release));
-  const bytes = await downloadRelease(release, $fetch, timeoutMs);
+  const bytes = await downloadRelease(release, $fetch, timeoutMs).catch((error: unknown) => {
+    throw failedDownload(error);
+  });
   await installBinary(release.version, bytes, env);
   await pruneOld(env);
 }
@@ -109,6 +116,82 @@ export async function applyMinimumUpdate(
   await installRelease(found, env);
   await recycle(versionBin(found.version, env), found.version);
   return { kind: "reexec", code: await reexec(found.version, argv, env) };
+}
+
+interface RequiredUpdateHooks {
+  skip?: (env: NodeJS.ProcessEnv) => boolean;
+  fetch?: typeof fetch;
+  reexec?: typeof reexec;
+}
+
+/**
+ * Switches to a version on disk that meets `needed`, else installs the channel's newest release
+ * when it does, then reruns the command on it.
+ */
+export async function updateToRequired(
+  printer: Printer,
+  argv: string[],
+  needed: OlderCliError,
+  recycle: RecycleDaemon,
+  env: NodeJS.ProcessEnv = process.env,
+  hooks: RequiredUpdateHooks = {},
+): Promise<number> {
+  // The rerun skips, so a release that still falls short cannot loop.
+  if ((hooks.skip ?? skipMinimumUpdate)(env)) throw needed;
+  const rerun = async (version: string): Promise<number> => {
+    await recycle(versionBin(version, env), version);
+    return (hooks.reexec ?? reexec)(version, argv, env);
+  };
+  // Undoes a rollback below what the adapter needs, so it is said rather than done silently.
+  const local = await installedAtLeast(needed.needs, env);
+  if (local !== undefined) {
+    printer.hint(
+      `Switching to aireg ${local}, which ${needed.subject.replace(/^The /, "the ")} needs.`,
+    );
+    await switchTo(local, env);
+    return rerun(local);
+  }
+  const $fetch = hooks.fetch ?? fetch;
+  const found = await probeRelease(env, $fetch, REQUIRED_PROBE_TIMEOUT_MS);
+  if (found === undefined) {
+    throw cannotUpdate(
+      needed,
+      "the release server could not be reached to update it",
+      "Check your connection, then run it again.",
+    );
+  }
+  if (!gte(found.version, needed.needs)) {
+    throw cannotUpdate(
+      needed,
+      `the newest release is ${found.version}`,
+      "Run `aireg self update` once a release that meets it is out.",
+    );
+  }
+  printer.hint(
+    `${needed.message} Updating to ${found.version}${describeSize(downloadSize(found))}.`,
+  );
+  await installRelease(found, env, $fetch, (error) =>
+    cannotUpdate(
+      needed,
+      `the download of aireg ${found.version} failed, so nothing was changed`,
+      "Check your connection, then run it again to retry the download.",
+      error,
+    ),
+  );
+  return rerun(found.version);
+}
+
+function cannotUpdate(
+  needed: OlderCliError,
+  why: string,
+  hint: string,
+  cause?: unknown,
+): AiregError {
+  return new AiregError(`${needed.message.replace(/\.$/, "")}, and ${why}.`, {
+    code: needed.code,
+    hint,
+    cause,
+  });
 }
 
 /** A plain spawn: the new version is another executable, and this process is the old one. */
