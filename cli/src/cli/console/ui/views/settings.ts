@@ -29,6 +29,7 @@ const MEANING: Record<PolicyAxis, readonly string[]> = {
   delete: ["remove what vanished", "say it vanished, remove nothing", "do not look"],
   adopt: ["send work no registry has yet", "say it is new, send nothing", "do not look"],
   claim: ["manage a folder that matches the registry", "say it matches, leave it", "do not look"],
+  supersede: ["publish yours as the next version", "leave it for you", "leave it for you"],
 };
 
 /** Read-only on purpose: a write from a scrolling list is how a policy changes by accident. */
@@ -119,9 +120,9 @@ function axisRow(
   );
 }
 
-/** An absent adopt follows publish and an absent claim never takes a folder, as sync does. */
+/** An absent adopt follows publish, and an absent claim or supersede is off, as sync does. */
 function effective(policy: SyncPolicy, axis: PolicyAxis): string {
   if (axis === "adopt") return policy.adopt ?? policy.publish;
-  if (axis === "claim") return policy.claim ?? "off";
+  if (axis === "claim" || axis === "supersede") return policy[axis] ?? "off";
   return policy[axis];
 }

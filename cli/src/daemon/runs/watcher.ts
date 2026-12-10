@@ -8,7 +8,14 @@ import { canonicalAsync } from "#core/fs/realpath.ts";
 import type { StepContribution } from "#core/host/extend.ts";
 import { nullLogger } from "#core/log/logger.ts";
 import type { Logger } from "#core/log/model.ts";
-import { cacheDir, SCOPE_DIR, toolHome, userScopeDir } from "#core/store/paths.ts";
+import {
+  cacheDir,
+  registryDir,
+  roots,
+  SCOPE_DIR,
+  toolHome,
+  userScopeDir,
+} from "#core/store/paths.ts";
 import { workOf } from "#engine/sync/work.ts";
 import { stepHandler } from "./runner.ts";
 
@@ -148,7 +155,10 @@ function isNoise(filename: string): boolean {
 
 type Warn = (key: string, message: string, fields: Fields) => void;
 
-/** The absolute folders a job's adapter steps name; anything else is dropped with a warning. */
+/**
+ * The copies a job installed, while it publishes their edits, and the absolute folders its
+ * adapter steps name; anything else is dropped with a warning.
+ */
 export async function watchedFolders(
   job: Job,
   account: Account,
@@ -156,7 +166,7 @@ export async function watchedFolders(
   handlerOf: (kind: string) => Promise<StepContribution | undefined> = (kind) =>
     stepHandler(kind, account, workOf(job)),
 ): Promise<string[]> {
-  const folders = new Set<string>();
+  const folders = new Set(installedCopies(job, account));
   for (const step of expandSteps(job.steps)) {
     if (isScopeStep(step)) continue;
     try {
@@ -180,6 +190,13 @@ export async function watchedFolders(
     }
   }
   return [...folders].sort();
+}
+
+/** Target folders link into the scope's copies, so an edit made through any of them lands here. */
+function installedCopies(job: Job, account: Account): string[] {
+  const work = workOf(job);
+  if (work.policy.publish !== "on") return [];
+  return [registryDir(roots(work.scope, work.root), account.registry)];
 }
 
 interface Located {

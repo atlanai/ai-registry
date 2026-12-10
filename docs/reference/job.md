@@ -27,13 +27,15 @@ A job keeps one scope in sync with one registry in the background, on a schedule
 
 A run never removes an artifact because its registry stopped listing it, since a listing cut short or emptied reads the same: the run ends needing your attention, and names the `aireg remove <name>` that takes it out. The exception is a registry whose adapter says it read the whole listing, as [`install`](install.md) describes.
 
+A run also leaves a conflict, where you edited an artifact and its registry changed it too, for you to settle with [`aireg sync resolve --job`](sync.md#aireg-sync-resolve). A job with a `supersede` step set to `on` publishes your copy as the next version instead, as `--mine` does. One deleted here or in the registry still waits for you, as does any conflict in a run started with `--mode pull`. `job add` has no option for this step; a program that manages jobs through the daemon sets it, and `job list` shows it.
+
 Jobs are saved in aireg's `config.yml`, and the daemon runs them. A command that needs the daemon starts it. To start it when you log in, run [`aireg daemon autostart on`](daemon.md#aireg-daemon-autostart).
 
 [`aireg add -g`](add.md) adds a job for you, so what you install into your user scope stays current.
 
 ### Schedule
 
-A job runs every 15 minutes, or every `--interval` seconds. When a run changes nothing, the wait before the next one doubles each time, up to 30 minutes, but is never shorter than the interval. After a run fails, the wait starts at a minute and doubles each time, up to 30 minutes, and is also never shorter than the interval. With the default interval, a failed run is retried after 15 minutes. A run that takes longer than 30 minutes is stopped.
+A job runs every 15 minutes, or every `--interval` seconds. When a run changes nothing, the wait before the next one doubles each time, up to 30 minutes, but is never shorter than the interval. After a run fails, the wait starts at a minute and doubles each time, up to 30 minutes, and is also never shorter than the interval. With the default interval, a failed run is retried after 15 minutes. A run that takes longer than 30 minutes is stopped. A job that publishes edits, with `--publish on`, also runs a few seconds after you edit an artifact it installed, through a target folder's link to it. A run that writes there itself starts at most one more, which finds nothing to do.
 
 ## Options
 

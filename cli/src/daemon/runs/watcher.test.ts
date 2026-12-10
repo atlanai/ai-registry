@@ -2,9 +2,10 @@ import { EventEmitter } from "node:events";
 import { mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, vi } from "vitest";
+import { scopeSteps } from "#core/config/jobs.ts";
 import type { Job, RegistryConfig, Step } from "#core/config/model.ts";
 import type { StepContribution } from "#core/host/extend.ts";
-import { cacheDir, roots } from "#core/store/paths.ts";
+import { cacheDir, registryDir, roots } from "#core/store/paths.ts";
 import { homeTest as test } from "#test/kit/fixtures.ts";
 import {
   JobWatcher,
@@ -557,6 +558,24 @@ describe("watchedFolders", () => {
       "watched folder is not absolute",
       "step could not name its watched folders",
     ]);
+  });
+
+  test("watches the copies an artifacts job installed only while it publishes their edits", async ({
+    tmp,
+  }) => {
+    const project = join(tmp, "project");
+    const syncing = (publish: "on" | "report" | "off") => ({
+      ...job("job_a"),
+      steps: scopeSteps(project, { pull: "on", publish, delete: "report" }),
+    });
+    const none = async () => undefined;
+
+    expect(await watchedFolders(syncing("on"), account, vi.fn(), none)).toEqual([
+      registryDir(roots("project", project), "personal"),
+    ]);
+    for (const publish of ["report", "off"] as const) {
+      expect(await watchedFolders(syncing(publish), account, vi.fn(), none)).toEqual([]);
+    }
   });
 
   test("are warned about once each, not at every config change", async () => {
