@@ -111,6 +111,35 @@ unix("git", () => {
   });
 });
 
+describe("a failure worth another try", () => {
+  test.for([
+    ["fatal: unable to access 'https://x/': The requested URL returned error: 502", true],
+    ["error: RPC failed; HTTP 503 curl 22 The requested URL returned error: 503", true],
+    ["fatal: unable to access 'https://x/': The requested URL returned error: 429", true],
+    ["error: RPC failed; curl 56 Recv failure: Connection reset by peer", true],
+    [
+      "fatal: unable to access 'https://x/': Failed to connect to x port 443: Connection refused",
+      true,
+    ],
+    ["fatal: unable to access 'https://x/': Operation timed out after 30000 milliseconds", true],
+    ["fetch-pack: unexpected disconnect while reading sideband packet\nfatal: early EOF", true],
+    ["fatal: unable to access 'https://x/': Could not resolve host: x", false],
+    ["fatal: unable to access 'https://x/': The requested URL returned error: 400", false],
+    [
+      "fatal: unable to access 'https://x/': SSL certificate problem: unable to get local issuer certificate",
+      false,
+    ],
+  ] as const)("%s is transient: %s", ([stderr, transient]) => {
+    expect(new GitError("unavailable", "failed", { stderr }).transient).toBe(transient);
+  });
+
+  test("never counts a refusal or a missing repository", () => {
+    const stderr = "The requested URL returned error: 503";
+    expect(new GitError("unauthorized", "no", { stderr }).transient).toBe(false);
+    expect(new GitError("not_found", "no", { stderr }).transient).toBe(false);
+  });
+});
+
 describe.runIf(process.platform === "win32")("git on Windows", () => {
   // Node stands in for a planted git.
   test("never runs a git planted in the folder it works in", async ({ tmp }) => {

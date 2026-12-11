@@ -1,4 +1,5 @@
 import { onPath, programPath, withAbsolutePath } from "#adapter/index.ts";
+import { retrying } from "#adapter/retry.ts";
 import { GitError, type GitLimits } from "./exec.ts";
 import { type SourceSpec, sshUrl } from "./url.ts";
 
@@ -48,7 +49,10 @@ export function attempts(spec: SourceSpec, env: NodeJS.ProcessEnv = process.env)
   return ladder;
 }
 
-/** One ladder for ls-remote, fetch and clone, so they cannot drift. A failure retrying cannot fix ends the walk. */
+/**
+ * One ladder for ls-remote, fetch and clone, so they cannot drift. A transient failure is tried
+ * again on the same rung first; a failure retrying cannot fix ends the walk.
+ */
 export async function overLadder<T>(
   spec: SourceSpec,
   limits: GitLimits,
@@ -58,7 +62,13 @@ export async function overLadder<T>(
   let last: unknown;
   for (const attempt of ladder) {
     try {
-      return await run(attempt);
+      // Retries start only within one timeout of the rung's first try, so they cannot stack up.
+      return await retrying(() => run(attempt), {
+        retries: limits.retries ?? 0,
+        transient: (error) => error instanceof GitError && error.transient,
+        signal: limits.signal,
+        deadline: Date.now() + limits.timeoutMs,
+      });
     } catch (error) {
       last = error;
       if (limits.signal?.aborted === true) break;
