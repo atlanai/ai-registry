@@ -6,7 +6,7 @@ import { parse } from "yaml";
 import { formatLock, parseLock } from "#core/lock.ts";
 import { EXPORT_KEYS, MANIFEST_KEYS, REGISTRY_KEYS } from "#core/manifest/model.ts";
 import { parseManifest } from "#core/manifest/parse.ts";
-import { GENERATED, kindCopies, render } from "#scripts/schema/generate.ts";
+import { GENERATED, render, specCopies } from "#scripts/schema/generate.ts";
 
 const SCHEMAS = join(import.meta.dirname, "..", "..", "schema");
 const FIXTURES = join(import.meta.dirname, "..", "fixtures");
@@ -127,7 +127,7 @@ describe("the published schema is what the definitions produce", () => {
       expect(onDisk, "run `pnpm run schema` and commit the result").toBe(render(definition));
     });
   }
-  for (const [name, text] of Object.entries(kindCopies())) {
+  for (const [name, text] of Object.entries(specCopies())) {
     test(`${name} is the spec's`, () => {
       const onDisk = readFileSync(join(SCHEMAS, name), "utf8");
       expect(onDisk, "run `pnpm run schema` and commit the result").toBe(text);

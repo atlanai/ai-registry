@@ -50,6 +50,8 @@ function envelopeFor(artifact: SpecArtifact, version: SpecVersion): Envelope {
       ...digestOf(body),
       urls: [path],
     })),
+    // Section 3.4 requires one; nothing these tests read looks inside it.
+    spec: { name: artifact.name },
     relationships: (version.dependsOn ?? []).map((to) => ({ rel_type: "depends_on", to })),
   });
 }

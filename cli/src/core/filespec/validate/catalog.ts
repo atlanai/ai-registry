@@ -18,6 +18,10 @@ import { catalogDigest } from "#adapter/spec/canonical.ts";
 import { isVersion } from "#adapter/spec/ref.ts";
 import { exists, subdirectories } from "#core/fs/tree.ts";
 import { type Problem, readDocument } from "./read.ts";
+import { shapeProblems } from "./shape.ts";
+
+/** Indexing merges into the rows it finds, so it keeps a repeated one. */
+const TWICE = "remove one of the two rows";
 
 /** Section 3: the documents describe one catalog, so they must agree. */
 export async function catalogProblems(
@@ -25,13 +29,19 @@ export async function catalogProblems(
   held: ReadonlySet<string>,
   index: unknown,
 ): Promise<Problem[]> {
+  const problems: Problem[] = [];
   const rows = new Map<string, Record<string, unknown>>();
   const entries = (index as { entries?: unknown } | undefined)?.entries;
   for (const entry of Array.isArray(entries) ? entries : []) {
-    const row = entry as Record<string, unknown>;
-    rows.set(`${row.namespace}/${row.kind}/${row.name}`, row);
+    if (!isRecord(entry)) continue;
+    const key = `${entry.namespace}/${entry.kind}/${entry.name}`;
+    // Section 3.2: a client refuses an index that lists one artifact twice.
+    if (rows.has(key)) {
+      problems.push({ path: INDEX_DOCUMENT, message: `lists ${key} twice`, fix: TWICE });
+      continue;
+    }
+    rows.set(key, entry);
   }
-  const problems: Problem[] = [];
   const keys = await catalogued(root);
   for (const key of keys) {
     const [namespace = "", kind = "", name = ""] = key.split("/");
@@ -71,13 +81,16 @@ async function catalogued(root: string): Promise<string[]> {
   return found;
 }
 
-/** A `versions.json` names its own folder and the newest active release. */
+/** A `versions.json` names its own folder, each version once, and the newest active release. */
 function versionsProblems(
   at: string,
   document: Record<string, unknown>,
   named: Record<"namespace" | "kind" | "name", string>,
 ): Problem[] {
-  const problems: Problem[] = [];
+  const problems: Problem[] = shapeProblems("versions", document).map((message) => ({
+    path: at,
+    message,
+  }));
   for (const [field, folder] of Object.entries(named)) {
     if (document[field] !== folder) {
       problems.push({
@@ -86,7 +99,17 @@ function versionsProblems(
       });
     }
   }
-  const want = newest(Array.isArray(document.versions) ? document.versions : []);
+  const rows = Array.isArray(document.versions) ? document.versions : [];
+  const seen = new Set<unknown>();
+  for (const row of rows) {
+    const version = isRecord(row) ? row.version : undefined;
+    if (typeof version !== "string") continue;
+    if (seen.has(version)) {
+      problems.push({ path: at, message: `lists ${version} twice`, fix: TWICE });
+    }
+    seen.add(version);
+  }
+  const want = newest(rows);
   if (want !== undefined && document.latest !== want) {
     problems.push({
       path: at,
