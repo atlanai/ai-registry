@@ -435,7 +435,8 @@ jobs:
       - run: python3 tools/check.py examples/acme-registry
       - run: python3 tools/check.py examples/aireg
       - run: python3 tools/check.py examples/fork-registry
-      - run: python3 -I -m unittest discover -s tools -p test_check.py
+      # Every tools test, including the pre-push hook's and the link checker's.
+      - run: python3 -I -m unittest discover -s tools -p 'test_*.py'
       # Fails rather than skipping the instance tier if jsonschema is missing.
       - run: python3 tools/check_schemas.py --require-jsonschema
 
@@ -460,6 +461,34 @@ jobs:
       # Fails when an install pin in the docs or the aireg skills is not cli/package.json's version.
       - run: python3 tools/check_pins.py
       - run: mkdocs build --strict
+
+  # The checks AGENTS.md asks for on every change, which no other job runs.
+  repository:
+    name: Repository checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15.2"
+      # mkdocs build --strict covers docs/; this covers every Markdown file git tracks.
+      - run: python3 -I tools/check_links.py
+      - name: CLAUDE.md links to AGENTS.md
+        run: test -L CLAUDE.md && test "$(readlink CLAUDE.md)" = AGENTS.md
+      # Only the pull request's own changes, since older files may hold whitespace on purpose.
+      - name: No whitespace errors in the change
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: git diff --check "$BASE...$HEAD"
 
   secrets:
     name: Secret scan
