@@ -18,7 +18,9 @@ import { assertOwnSocket, listening, privateDirectory, rpcEndpoint } from "#daem
 import { clearDaemonPid, liveDaemonPid, readDaemonPid } from "./pid-file.ts";
 import { isDaemonProcess, socketPids } from "./process-info.ts";
 
-const START_MS = 5_000;
+// A cold start on a loaded machine, or a scan of a new binary, can take longer than 5 s;
+// the wait still ends as soon as the daemon answers.
+const START_MS = 15_000;
 const STOP_MS = 5_000;
 const SIGNAL_MS = 3_000;
 
