@@ -7,7 +7,7 @@ import type { Account } from "#core/config/model.ts";
 import { withLease } from "#core/lease/lease.ts";
 import type { RegistrySource } from "#core/manifest/model.ts";
 import { movedPluginLinks } from "#core/plan/projection.ts";
-import { RunEventType, type RunMode, type RunPhase } from "#core/run/model.ts";
+import { type ItemOutcome, RunEventType, type RunMode, type RunPhase } from "#core/run/model.ts";
 import { backupStamp } from "#core/store/backups.ts";
 import type { SyncOperation } from "#core/sync/policy.ts";
 import type { CommonOptions } from "#engine/options.ts";
@@ -339,7 +339,7 @@ async function applyRun(
     const rebased = await rebase(run, classification.scoped);
     const imported = await importPending(run, classification, rebased);
     // A refused publish must not skip pulls the run already classified.
-    const { remote, remoteError } = await publishAndSettle(
+    const { remote, remoteError, settled } = await publishAndSettle(
       (hooksFor) =>
         mutateRemote({
           scan: imported.current,
@@ -363,7 +363,11 @@ async function applyRun(
       remote,
     });
     if (remoteError !== undefined) throw remoteError;
-    return classification.outcomes.map((item) => imported.settled.get(item) ?? item);
+    return classification.outcomes.map((item) => {
+      const now = imported.settled.get(item) ?? item;
+      const answer = settled.get(artifactKey(now.kind, now.artifact));
+      return answer === undefined ? now : { ...now, settled: answer };
+    });
   });
 }
 
@@ -513,11 +517,16 @@ async function publishAndSettle(
   mutate: (hooks: RemoteMutationHooks) => Promise<RemoteMutationResult>,
   deferred: readonly SyncOutcome[],
   hooks: SyncExecutionHooks,
-): Promise<{ remote: RemoteMutationResult; remoteError: unknown }> {
+): Promise<{
+  remote: RemoteMutationResult;
+  remoteError: unknown;
+  settled: ReadonlyMap<string, ItemOutcome>;
+}> {
   let remote: RemoteMutationResult = { published: new Map(), archived: new Set() };
   let remoteError: unknown;
   const refusals = new Map<string, unknown>();
   const holds = new Map<string, string>();
+  const unchanged = new Set<string>();
   // Only what reached the adapter can have been refused; the rest never left this machine.
   const attempted = new Set<string>();
   try {
@@ -527,6 +536,7 @@ async function publishAndSettle(
       sent: (artifact) => attempted.add(artifact),
       failed: (artifact, error) => refusals.set(artifact, error),
       held: (artifact, reason) => holds.set(artifact, reason),
+      unchanged: (artifact) => unchanged.add(artifact),
     });
   } catch (error) {
     remoteError = error;
@@ -534,7 +544,7 @@ async function publishAndSettle(
     // already changed what the apply step must be rebased on.
     remote = partialMutation(error) ?? remote;
   }
-  settlePublished(
+  const settled = settlePublished(
     deferred,
     {
       attempted,
@@ -542,11 +552,12 @@ async function publishAndSettle(
       archived: remote.archived,
       refusals,
       holds,
+      unchanged,
     },
     remoteError,
     hooks,
   );
-  return { remote, remoteError };
+  return { remote, remoteError, settled };
 }
 
 async function writeLocal(run: SyncRun, write: LocalWrite): Promise<void> {

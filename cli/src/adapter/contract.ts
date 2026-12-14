@@ -288,6 +288,8 @@ export interface PublishResult {
   refused?: readonly PublishRefusal[] | undefined;
   /** Only under `partial`: changes neither refused nor live yet, so not to resend. */
   held?: readonly PublishHold[] | undefined;
+  /** Positions of changes the source already held at these exact bytes, so nothing was written. */
+  unchangedAt?: readonly number[] | undefined;
 }
 
 export interface UnpublishInput {

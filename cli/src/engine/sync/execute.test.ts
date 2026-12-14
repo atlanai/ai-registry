@@ -9,6 +9,7 @@ import { test } from "#test/kit/fixtures.ts";
 import { testRoot } from "#test/kit/temp.ts";
 import { executeSync } from "./execute.ts";
 import { RunScopeError } from "./narrow.ts";
+import type { RemoteMutationHooks } from "./remote.ts";
 import type { Scan } from "./scan.ts";
 import type { ScopeWork } from "./work.ts";
 
@@ -400,6 +401,44 @@ test("a publish the catalog has not listed yet stays changed, not attention", as
   expect(result.state).toBe("succeeded");
   expect(result.counts.attention).toBe(0);
   expect(namesPassedToApply()).toEqual(["alpha"]);
+});
+
+// A job that keeps sending what the source already holds would otherwise never back off.
+describe("a publish the source wrote nothing for", () => {
+  const sending = (answer: (hooks: RemoteMutationHooks) => void, published: string[]) => {
+    scan
+      .mockResolvedValueOnce(scanOf([item("alpha", "publish")], ["alpha"]))
+      .mockResolvedValueOnce(scanOf([item("alpha", "publish")], ["alpha"]))
+      .mockResolvedValue(scanOf([]));
+    mutateRemote.mockImplementation(async ({ hooks: sent }: { hooks: RemoteMutationHooks }) => {
+      sent.sent?.("alpha");
+      answer(sent);
+      return { published: new Map(published.map((name) => [name, "1.0.0"])), archived: new Set() };
+    });
+    return executeSync({
+      work: job,
+      account,
+      mode: "sync",
+      signal: new AbortController().signal,
+      hooks,
+    });
+  };
+
+  test("counts as unchanged when the source already held these bytes", async () => {
+    const result = await sending((sent) => sent.unchanged?.("alpha"), ["alpha"]);
+
+    expect(result.state).toBe("succeeded");
+    expect(result.counts).toMatchObject({ changed: 0, skipped: 1 });
+    // Still recorded, so the lock agrees with what the source serves.
+    expect(namesPassedToApply()).toEqual(["alpha"]);
+  });
+
+  test("counts as attention, not changed, while the source holds it for review", async () => {
+    const result = await sending((sent) => sent.held?.("alpha", "in review"), []);
+
+    expect(result.state).toBe("attention");
+    expect(result.counts).toMatchObject({ changed: 0, attention: 1 });
+  });
 });
 
 test("refuses a ref that reaches nothing instead of reporting an empty success", async () => {

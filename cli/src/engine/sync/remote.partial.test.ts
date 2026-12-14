@@ -68,6 +68,28 @@ describe("publishPartial", () => {
     expect([...result.published.keys()]).toEqual(["b"]);
     expect(held).toEqual([["a", "in review"]]);
   });
+
+  test("records a change the source already held, and says nothing was written for it", async () => {
+    const result = empty();
+    const unchanged: string[] = [];
+    const publish = async () => ({ unchangedAt: [1] });
+    await publishPartial(publish, [input("a"), input("b")], ["a", "b"], result, {
+      event: () => {},
+      unchanged: (name) => unchanged.push(name),
+    });
+    expect([...result.published.keys()]).toEqual(["a", "b"]);
+    expect(unchanged).toEqual(["b"]);
+  });
+
+  test("takes a batch the source wholly held as unchanged, change by change", async () => {
+    const unchanged: string[] = [];
+    const publish = async () => ({ unchanged: true });
+    await publishPartial(publish, [input("a"), input("b")], ["a", "b"], empty(), {
+      event: () => {},
+      unchanged: (name) => unchanged.push(name),
+    });
+    expect(unchanged).toEqual(["a", "b"]);
+  });
 });
 
 describe("settlePublished", () => {
@@ -145,6 +167,29 @@ describe("settlePublished", () => {
       ["b", expect.objectContaining({ outcome: "failed", detail: "blocked" })],
     ]);
     expect(settled[0]?.[1]).not.toHaveProperty("errorCode");
+  });
+
+  test("settles one the source already held as unchanged, and returns how each settled", () => {
+    const { settled, hooks } = collect();
+    const answers = settlePublished(
+      [outcome("a"), outcome("b")],
+      {
+        attempted: new Set(["a", "b"]),
+        published: new Set(["a", "b"]),
+        refusals: new Map(),
+        unchanged: new Set(["b"]),
+      },
+      undefined,
+      hooks,
+    );
+    expect(settled).toEqual([
+      ["a", expect.objectContaining({ outcome: "changed" })],
+      ["b", expect.objectContaining({ outcome: "unchanged" })],
+    ]);
+    expect([...answers]).toEqual([
+      ["skill:a", "changed"],
+      ["skill:b", "unchanged"],
+    ]);
   });
 
   test("settles a held change as in review, not failed", () => {
