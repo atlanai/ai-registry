@@ -4,7 +4,7 @@ import { withReleaseHint } from "#core/release/errors.ts";
 import { shimPath, versionBin } from "#core/release/layout.ts";
 import type { Printer } from "#core/term/printer.ts";
 import { VERSION } from "#core/version.ts";
-import { recycleDaemon } from "#daemon/process/lifecycle.ts";
+import { probeDaemon, recycleDaemon } from "#daemon/process/lifecycle.ts";
 import { installedVersion, previousInstalled, rollback } from "#self/install.ts";
 import { installRelease } from "#self/minimum-update.ts";
 import { resolveRelease } from "#self/release.ts";
@@ -57,6 +57,7 @@ async function execute({ dryRun, force, check, rollback: back }: Options): Promi
   }
 
   if (upToDate && !force) {
+    await recycleOlderDaemon(current);
     return { current, latest: release.version, action: "already-latest", dryRun };
   }
 
@@ -69,6 +70,14 @@ async function execute({ dryRun, force, check, rollback: back }: Options): Promi
     bin: shimPath(),
     dryRun,
   };
+}
+
+/** A daemon too busy to follow the install keeps the old version running until restarted. */
+async function recycleOlderDaemon(version: string): Promise<void> {
+  const daemon = await probeDaemon(version).catch(() => undefined);
+  const older =
+    daemon?.status === "outdated" || (daemon?.status === "ready" && !gte(daemon.version, version));
+  if (older) await recycleDaemon(versionBin(version), version);
 }
 
 export function printUpdate(result: SelfUpdate, printer: Printer): void {

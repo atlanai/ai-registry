@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Fields } from "#adapter/fields.ts";
 import { list, quoted } from "#adapter/text.ts";
 import { updateAdapters } from "#core/adapter/installed/update.ts";
@@ -52,6 +53,9 @@ import { jobOfWork, type ScopeWork } from "#engine/sync/work.ts";
 const EVENT_PAGE_SIZE = 200;
 
 const HOME_WATCH_MS = 15_000;
+/** Long enough for a sync to finish; a run still going after it is abandoned and retried. */
+const DRAIN_MS = 2 * 60_000;
+const DRAIN_POLL_MS = 1_000;
 
 /** After the socket answers, so converting a large history never outlasts `daemon start`'s wait. */
 export const CONVERT_AFTER_MS = 5_000;
@@ -373,10 +377,20 @@ export class DaemonRuntime {
     });
   }
 
+  /** Holds new runs and waits for those in flight, at most `DRAIN_MS`. */
+  async #drain(): Promise<() => void> {
+    const resume = this.#scheduler.hold();
+    const deadline = Date.now() + DRAIN_MS;
+    while (this.#busy() && this.#closing === undefined && Date.now() < deadline)
+      await sleep(DRAIN_POLL_MS);
+    return resume;
+  }
+
   #replaceHooks() {
     return {
-      // Closing counts as busy, so the floor and follow checks never both replace.
-      busy: () => this.#busy() || this.#closing !== undefined,
+      // So the floor and follow checks never both replace.
+      stopping: () => this.#closing !== undefined,
+      drain: () => this.#drain(),
       close: () => this.close(),
       start: startDaemon,
       ...(supervised()
