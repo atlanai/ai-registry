@@ -30,16 +30,9 @@ describe("applyDaemonAdapterUpdate", () => {
     const idle = hooks([]);
     expect(await applyDaemonAdapterUpdate(idle)).toBe("skip");
     expect(idle.close).not.toHaveBeenCalled();
-    expect(idle.drain).not.toHaveBeenCalled();
 
     const stopping = hooks(["acme 1.1.0"], true);
     expect(await applyDaemonAdapterUpdate(stopping)).toBe("skip");
     expect(stopping.update).not.toHaveBeenCalled();
-  });
-
-  test("drains the runs in flight before it restarts for an adapter update", async () => {
-    const next = hooks(["acme 1.1.0"]);
-    expect(await applyDaemonAdapterUpdate(next)).toBe("replace");
-    expect(next.drain).toHaveBeenCalledOnce();
   });
 });

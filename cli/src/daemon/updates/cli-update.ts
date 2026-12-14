@@ -18,10 +18,7 @@ export const FOLLOW_INTERVAL_MS = 60 * 1000;
 export interface DaemonReplaceHooks {
   /** Already closing, or replaced by the other check. */
   stopping: () => boolean;
-  /**
-   * Starts no new run and waits, within a bound, for those in flight; the result lets runs start
-   * again. Without it, a daemon whose jobs always have a run going would never update.
-   */
+  /** Waits, within a bound, for runs in flight while starting none; a daemon never idle still updates. */
   drain: () => Promise<() => void>;
   close: () => Promise<void>;
   start: (entry: string, version: string) => Promise<void>;

@@ -30,7 +30,6 @@ interface Deferral {
 export class JobScheduler {
   #timer: ReturnType<typeof setInterval> | undefined;
   #ticking = false;
-  /** Holds in place, such as an update waiting for runs in flight; each one blocks new starts. */
   #holds = 0;
   readonly #deferred = new Map<string, Deferral>();
   readonly #runs: RunStore;

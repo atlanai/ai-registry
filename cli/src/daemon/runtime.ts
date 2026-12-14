@@ -377,7 +377,6 @@ export class DaemonRuntime {
     });
   }
 
-  /** Holds new runs and waits for those in flight, at most `DRAIN_MS`. */
   async #drain(): Promise<() => void> {
     const resume = this.#scheduler.hold();
     const deadline = Date.now() + DRAIN_MS;

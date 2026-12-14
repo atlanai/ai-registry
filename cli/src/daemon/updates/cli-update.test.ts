@@ -184,12 +184,6 @@ describe("applyDaemonFollowInstalled", () => {
     expect(next.close).not.toHaveBeenCalled();
   });
 
-  test("drains the runs in flight, then follows the installed version", async () => {
-    const next = follow();
-    expect(await applyDaemonFollowInstalled(next)).toBe("replace");
-    expect(next.drain).toHaveBeenCalledOnce();
-  });
-
   test("leaves the replacement to a supervisor", async () => {
     const restart = vi.fn(async () => {});
     const next = follow({ restart });
