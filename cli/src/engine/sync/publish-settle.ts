@@ -1,6 +1,6 @@
 import { isAdapterError } from "#adapter/index.ts";
 import { failureCode, type ItemOutcome, RunErrorCode } from "#core/run/model.ts";
-import type { SyncExecutionHooks, SyncOutcome } from "./decide.ts";
+import { artifactKey, type SyncExecutionHooks, type SyncOutcome } from "./decide.ts";
 
 export interface PublishTally {
   /** Staged and handed to the adapter. */
@@ -10,19 +10,23 @@ export interface PublishTally {
   refusals: ReadonlyMap<string, unknown>;
   /** Already held by the source and not live yet, with why. */
   holds?: ReadonlyMap<string, string>;
+  /** Recorded as published, though the source already held these bytes and wrote nothing. */
+  unchanged?: ReadonlySet<string>;
 }
 
 // Each publish settles once known; one the rebased plan did not send, or the source holds,
-// needs a person.
+// needs a person. Returns each outcome by `artifactKey`, which the run's counts follow.
 export function settlePublished(
   deferred: readonly SyncOutcome[],
   tally: PublishTally,
   batchError: unknown,
   hooks: SyncExecutionHooks,
-): void {
+): Map<string, ItemOutcome> {
+  const settled = new Map<string, ItemOutcome>();
   for (const item of deferred) {
     const reason = tally.holds?.get(item.artifact);
     if (reason !== undefined) {
+      settled.set(artifactKey(item.kind, item.artifact), "attention");
       hooks.item(
         item.artifact,
         "publishing",
@@ -44,12 +48,15 @@ export function settlePublished(
       ? tally.refusals.get(item.artifact)
       : attemptedError(tally, item.artifact, batchError);
     const failed = !landed && error !== undefined;
+    // A send the source already held wrote nothing, so a job that keeps sending it backs off.
+    const outcome = settledOutcome(landed, failed, tally.unchanged?.has(item.artifact) === true);
+    settled.set(artifactKey(item.kind, item.artifact), outcome);
     // A code alone cannot say why the registry refused this one; the adapter's message can.
     hooks.item(
       item.artifact,
       item.operation === "archive" ? "archiving" : "publishing",
       {
-        outcome: settledOutcome(landed, failed),
+        outcome,
         kind: item.kind,
         disposition: item.disposition,
         operation: item.operation,
@@ -58,13 +65,14 @@ export function settlePublished(
       failed && isAdapterError(error) ? { detail: error.message } : undefined,
     );
   }
+  return settled;
 }
 
 function attemptedError(tally: PublishTally, artifact: string, batchError: unknown): unknown {
   return tally.attempted.has(artifact) ? batchError : undefined;
 }
 
-function settledOutcome(landed: boolean, failed: boolean): ItemOutcome {
-  if (landed) return "changed";
+function settledOutcome(landed: boolean, failed: boolean, unchanged: boolean): ItemOutcome {
+  if (landed) return unchanged ? "unchanged" : "changed";
   return failed ? "failed" : "attention";
 }

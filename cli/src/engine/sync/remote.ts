@@ -36,6 +36,9 @@ export async function publishPartial(
   const published = await publish(inputs, { partial: true });
   const refused = new Map((published.refused ?? []).map((item) => [item.index, item.error]));
   const held = new Map((published.held ?? []).map((item) => [item.index, item.reason]));
+  const unchanged = new Set<number>(
+    published.unchanged === true ? inputs.keys() : (published.unchangedAt ?? []),
+  );
   for (const [at, input] of inputs.entries()) {
     const name = names[at] ?? input.name;
     const error = refused.get(at);
@@ -49,6 +52,7 @@ export async function publishPartial(
       continue;
     }
     result.published.set(name, input.version);
+    if (unchanged.has(at)) hooks.unchanged?.(name);
     hooks.event("published", name);
   }
   const first = published.refused?.[0]?.error;
@@ -61,6 +65,8 @@ export interface RemoteMutationHooks {
   failed?(artifact: string, error: unknown): void;
   /** One artifact the source already holds but does not serve yet. */
   held?(artifact: string, reason: string): void;
+  /** One artifact the source already held at these bytes: recorded, though nothing was written. */
+  unchanged?(artifact: string): void;
   /** One artifact about to be handed to the adapter, so a refusal can only land on what was sent. */
   sent?(artifact: string): void;
 }
