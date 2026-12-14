@@ -22,9 +22,12 @@ const release: ResolvedRelease = {
   },
 };
 
+const resume = vi.fn();
+
 function hooks(over: Partial<Parameters<typeof applyDaemonCliUpdate>[0]> = {}) {
   return {
-    busy: () => false,
+    stopping: () => false,
+    drain: vi.fn(async () => resume),
     skip: () => false,
     current: "0.0.9",
     env: home,
@@ -37,14 +40,44 @@ function hooks(over: Partial<Parameters<typeof applyDaemonCliUpdate>[0]> = {}) {
 }
 
 describe("applyDaemonCliUpdate", () => {
-  test("skips when opted out or a run is in flight", async () => {
+  test("skips when opted out or already stopping", async () => {
     const idle = hooks({ skip: () => true });
     expect(await applyDaemonCliUpdate(idle)).toBe("skip");
     expect(idle.probe).not.toHaveBeenCalled();
 
-    const busy = hooks({ busy: () => true });
-    expect(await applyDaemonCliUpdate(busy)).toBe("skip");
-    expect(busy.probe).not.toHaveBeenCalled();
+    const stopping = hooks({ stopping: () => true });
+    expect(await applyDaemonCliUpdate(stopping)).toBe("skip");
+    expect(stopping.probe).not.toHaveBeenCalled();
+  });
+
+  test("drains the runs in flight before it replaces, so a busy daemon still updates", async () => {
+    const order: string[] = [];
+    const next = hooks({
+      drain: vi.fn(async () => {
+        order.push("drain");
+        return resume;
+      }),
+      close: vi.fn(async () => {
+        order.push("close");
+      }),
+    });
+    expect(await applyDaemonCliUpdate(next)).toBe("replace");
+    expect(order).toEqual(["drain", "close"]);
+  });
+
+  test("lets runs start again when the other check replaced it during the drain", async () => {
+    let stopping = false;
+    resume.mockClear();
+    const next = hooks({
+      stopping: () => stopping,
+      drain: vi.fn(async () => {
+        stopping = true;
+        return resume;
+      }),
+    });
+    expect(await applyDaemonCliUpdate(next)).toBe("skip");
+    expect(resume).toHaveBeenCalledOnce();
+    expect(next.close).not.toHaveBeenCalled();
   });
 
   test("skips a failed probe and a daemon already on the channel head", async () => {
@@ -113,7 +146,8 @@ describe("applyDaemonCliUpdate", () => {
 
 function follow(over: Partial<Parameters<typeof applyDaemonFollowInstalled>[0]> = {}) {
   return {
-    busy: () => false,
+    stopping: () => false,
+    drain: vi.fn(async () => resume),
     skip: () => false,
     current: "0.1.0",
     env: home,
@@ -143,8 +177,8 @@ describe("applyDaemonFollowInstalled", () => {
     }
   });
 
-  test("waits out a run in flight, and a replace already under way", async () => {
-    const next = follow({ busy: () => true });
+  test("waits out a replace already under way", async () => {
+    const next = follow({ stopping: () => true });
     expect(await applyDaemonFollowInstalled(next)).toBe("skip");
     expect(next.installed).not.toHaveBeenCalled();
     expect(next.close).not.toHaveBeenCalled();

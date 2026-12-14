@@ -16,7 +16,10 @@ export const MIN_UPDATE_INTERVAL_MS = 15 * 60 * 1000;
 export const FOLLOW_INTERVAL_MS = 60 * 1000;
 
 export interface DaemonReplaceHooks {
-  busy: () => boolean;
+  /** Already closing, or replaced by the other check. */
+  stopping: () => boolean;
+  /** Waits, within a bound, for runs in flight while starting none; a daemon never idle still updates. */
+  drain: () => Promise<() => void>;
   close: () => Promise<void>;
   start: (entry: string, version: string) => Promise<void>;
   /** Set under a service manager; a spawned replacement would be unsupervised or killed with it. */
@@ -46,7 +49,7 @@ export async function applyDaemonCliUpdate(
   hooks: DaemonMinUpdateHooks,
 ): Promise<"skip" | "replace"> {
   const env = hooks.env ?? process.env;
-  if ((hooks.skip ?? skipMinimumUpdate)(env) || hooks.busy()) return "skip";
+  if ((hooks.skip ?? skipMinimumUpdate)(env) || hooks.stopping()) return "skip";
   const found = await (hooks.probe ?? probeRelease)(env, hooks.fetch ?? fetch);
   if (found === undefined) return "skip";
   const current = hooks.current ?? VERSION;
@@ -63,7 +66,7 @@ export async function applyDaemonFollowInstalled(
   hooks: DaemonFollowHooks,
 ): Promise<"skip" | "replace"> {
   const env = hooks.env ?? process.env;
-  if ((hooks.skip ?? skipFollowInstalled)(env) || hooks.busy()) return "skip";
+  if ((hooks.skip ?? skipFollowInstalled)(env) || hooks.stopping()) return "skip";
   const installed = await (hooks.installed ?? runnableInstalledVersion)(env);
   if (installed === undefined || gte(hooks.current ?? VERSION, installed)) return "skip";
   return replaceWith(hooks, installed, env);
@@ -88,7 +91,13 @@ export async function replaceWith(
   env: NodeJS.ProcessEnv,
 ): Promise<"skip" | "replace"> {
   // The other check may have replaced us during the download.
-  if (hooks.busy()) return "skip";
+  if (hooks.stopping()) return "skip";
+  const resume = await hooks.drain();
+  if (hooks.stopping()) {
+    resume();
+    return "skip";
+  }
+  // A run still going past the bound is abandoned as retryable and runs again on the new version.
   if (hooks.restart !== undefined) {
     await hooks.restart();
     return "replace";

@@ -97,6 +97,21 @@ describe("JobScheduler", () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  test("starts nothing while held, as an update drains, and resumes once released", async ({
+    home,
+  }) => {
+    await writeConfig(config([job("watch_on", home.aireg)]), 0);
+    const start = vi.fn(async () => ({}) as RunRecord);
+    const scheduler = new JobScheduler(storeReturning({}), { start } as unknown as SyncRunner);
+    const release = scheduler.hold();
+    await scheduler.tick();
+    expect(start).not.toHaveBeenCalled();
+    release();
+    release();
+    await scheduler.tick();
+    expect(start.mock.calls).toEqual([["watch_on", "sync", "startup"]]);
+  });
+
   test("considers every job even when an earlier one cannot start", async ({ home }) => {
     await writeConfig(config([job("watch_a", home.aireg), job("watch_b", home.aireg)]), 0);
     const started: string[] = [];

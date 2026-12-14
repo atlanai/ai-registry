@@ -13,7 +13,7 @@ export async function applyDaemonAdapterUpdate(
   hooks: DaemonAdapterUpdateHooks,
 ): Promise<"skip" | "replace"> {
   const env = hooks.env ?? process.env;
-  if ((hooks.skip ?? skipMinimumUpdate)(env) || hooks.busy()) return "skip";
+  if ((hooks.skip ?? skipMinimumUpdate)(env) || hooks.stopping()) return "skip";
   const updated = await (hooks.update ?? updateAdapters)(env);
   if (updated.length === 0) return "skip";
   return replaceWith(hooks, hooks.current ?? VERSION, env);
