@@ -9,7 +9,6 @@ import {
   type RunRecord,
   type TerminalRunState,
 } from "#core/run/model.ts";
-import type { RunScheduling, RunStore } from "#core/run/store.ts";
 import { RunScopeError } from "#engine/sync/narrow.ts";
 
 export const CANCELED = Symbol("canceled");
@@ -19,12 +18,22 @@ export const TIMED_OUT = Symbol("timed_out");
 /** Enough history to reach the quiet ceiling, and to see a lock go round a few states. */
 export const QUIET_LOOKBACK = 8;
 
-/** A run as the scheduler weighs it. */
-export interface PastRun extends RunRecord, RunScheduling {}
+/** A run as the scheduler weighs it: its record, and the lock its own changes left. */
+export interface PastRun extends RunRecord {
+  lockDigest?: string;
+}
 
-export function withScheduling(store: RunStore, runs: readonly RunRecord[]): PastRun[] {
-  const kept = store.scheduling(runs.map(({ id }) => id));
-  return runs.map((run) => ({ ...run, ...kept.get(run.id) }));
+/** The one read the scheduler needs beyond the store every step is handed. */
+export interface LockDigests {
+  lockDigests(runIds: readonly string[]): ReadonlyMap<string, string>;
+}
+
+export function withLockDigests(store: LockDigests, runs: readonly RunRecord[]): PastRun[] {
+  const digests = store.lockDigests(runs.map(({ id }) => id));
+  return runs.map((run) => {
+    const lockDigest = digests.get(run.id);
+    return lockDigest === undefined ? run : { ...run, lockDigest };
+  });
 }
 
 export interface RunFailure {
@@ -118,7 +127,7 @@ export function dueAt(
     return settled + Math.max(interval, retryBackoff(streak));
   }
   const cycling = returns(recent, latest);
-  // A steady job watches edits a person expects picked up soon, but a cycling one makes none.
+  // A steady job watches edits a person expects picked up soon; going round is not one.
   if (steady) return settled + grown(interval, cycling);
   return settled + grown(interval, Math.max(cycling, repeats(recent, latest)));
 }
@@ -186,20 +195,20 @@ function repeats(recent: readonly RunRecord[], latest: RunRecord): number {
 }
 
 /**
- * Runs in a row that moved the job's lock back to a state it held a few runs before. Each such
- * run changed something, but the job is going round rather than getting anywhere.
+ * Runs in a row whose changes moved the job's lock back to a state it held a few runs before.
+ * Each changed something, but the job is going round rather than getting anywhere.
  */
 function returns(recent: readonly PastRun[], latest: PastRun): number {
   if (latest.lockDigest === undefined) return 0;
-  // An edited job is a new question, whatever the last answer was.
-  const states = recent.filter(
-    (run) => run.lockDigest !== undefined && run.configRevision === latest.configRevision,
+  // An edited job is a new question; an interrupted run moved nothing.
+  const runs = recent.filter(
+    (run) => run.configRevision === latest.configRevision && !isInterrupted(run.state),
   );
   let count = 0;
-  for (const [index, run] of states.entries()) {
-    // A run a person asked for starts the count again.
-    if (run.trigger === "manual") break;
-    const [previous, ...earlier] = states.slice(index + 1);
+  for (const [index, run] of runs.entries()) {
+    // A quiet run breaks the chain, and a run a person asked for starts it again.
+    if (run.lockDigest === undefined || run.trigger === "manual") break;
+    const [previous, ...earlier] = runs.slice(index + 1);
     if (previous === undefined || previous.lockDigest === run.lockDigest) break;
     if (!earlier.some((before) => before.lockDigest === run.lockDigest)) break;
     count += 1;

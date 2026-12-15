@@ -72,6 +72,12 @@ describe("dueAt for a job that keeps changing its lock", () => {
     expect(dueAt(WATCH, lockHistory(["c", "a", "b", "a", "b"]))).toBe(60_000);
   });
 
+  test("counts across a run that was interrupted", () => {
+    const history = lockHistory(["a", "b", "a", "b", "a"]);
+    history.splice(1, 0, run({ id: "run_canceled", state: "canceled" }));
+    expect(dueAt(WATCH, history)).toBe(480_000);
+  });
+
   test("starts again after an edit to the job", () => {
     const history = lockHistory(["a", "b", "a", "b"]);
     history[0] = { ...(history[0] as PastRun), configRevision: 2 };

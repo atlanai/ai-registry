@@ -4,6 +4,7 @@ import { writeConfig } from "#core/config/repository.ts";
 import { EMPTY_RUN_COUNTS, isActive, type RunRecord } from "#core/run/model.ts";
 import type { RunStore } from "#core/run/store.ts";
 import { test } from "#test/kit/fixtures.ts";
+import type { LockDigests } from "./failure.ts";
 import type { SyncRunner } from "./runner.ts";
 import { JobScheduler } from "./scheduler.ts";
 
@@ -33,15 +34,16 @@ function config(jobs: Job[], paused = false): RegistryConfig {
 function storeReturning(
   runs: Record<string, RunRecord[]>,
   active: readonly RunRecord[] = [],
-): RunStore {
+  digests: ReadonlyMap<string, string> = new Map(),
+): RunStore & LockDigests {
   return {
     list: ({ jobId, state }: { jobId?: string; state?: string }) => {
       if (jobId !== undefined) return runs[jobId] ?? [];
       return active.filter((run) => run.state === state);
     },
     forgetJobs: () => 0,
-    scheduling: () => new Map(),
-  } as unknown as RunStore;
+    lockDigests: () => digests,
+  } as unknown as RunStore & LockDigests;
 }
 
 /** The job's one earlier run, finished at `finishedAtMs`. */
@@ -128,6 +130,32 @@ describe("JobScheduler", () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  test("holds a job whose runs keep putting its lock back, then runs it", async ({ home }) => {
+    await writeConfig(config([job("watch_a", home.aireg)]), 0);
+    const start = vi.fn(async () => ({}) as RunRecord);
+    // Three runs a minute apart, each changing an item, leaving the lock a, b, a.
+    const history = (lastFinishedAtMs: number) =>
+      [0, 1, 2].map((index) => ({
+        ...finishedRun("watch_a", lastFinishedAtMs - index * 60_000),
+        id: `run_${index}`,
+        counts: { ...EMPTY_RUN_COUNTS, examined: 1, changed: 1 },
+      }));
+    const digests = new Map([
+      ["run_0", "a"],
+      ["run_1", "b"],
+      ["run_2", "a"],
+    ]);
+
+    // Past its 300 s interval, short of twice that.
+    const held = storeReturning({ watch_a: history(Date.now() - 400_000) }, [], digests);
+    await new JobScheduler(held, { start } as unknown as SyncRunner).tick();
+    expect(start).not.toHaveBeenCalled();
+
+    const due = storeReturning({ watch_a: history(Date.now() - 700_000) }, [], digests);
+    await new JobScheduler(due, { start } as unknown as SyncRunner).tick();
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
   test("skips a job whose run is still active", async ({ home }) => {
     await writeConfig(config([job("watch_a", home.aireg)]), 0);
     const start = vi.fn(async () => ({}) as RunRecord);
@@ -157,7 +185,7 @@ describe("JobScheduler", () => {
       };
     }
     const noWatch = { folders: async () => [] };
-    const schedulerOver = (store: RunStore, start: SyncRunner["start"]) =>
+    const schedulerOver = (store: RunStore & LockDigests, start: SyncRunner["start"]) =>
       new JobScheduler(store, { start } as unknown as SyncRunner, undefined, undefined, noWatch);
     const started = (id = "run_started") => vi.fn(async () => ({ id }) as RunRecord);
 

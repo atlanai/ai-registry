@@ -9,10 +9,11 @@ import { MAX_PAGE_SIZE, type RunStore } from "#core/run/store.ts";
 import {
   dueAt,
   isFailing,
+  type LockDigests,
   QUIET_LOOKBACK,
   retryBackoff,
   watchDueAt,
-  withScheduling,
+  withLockDigests,
 } from "./failure.ts";
 import type { SyncRunner } from "./runner.ts";
 import { JobWatcher, type JobWatcherOptions, MAX_WAIT_MS } from "./watcher.ts";
@@ -39,7 +40,7 @@ export class JobScheduler {
   #ticking = false;
   #holds = 0;
   readonly #deferred = new Map<string, Deferral>();
-  readonly #runs: RunStore;
+  readonly #runs: RunStore & LockDigests;
   readonly #runner: SyncRunner;
   readonly #log: Logger;
   readonly #steadyKinds: () => Promise<ReadonlySet<string>>;
@@ -53,7 +54,7 @@ export class JobScheduler {
   #config: { stamp: string; value: RegistryConfig } | undefined;
 
   constructor(
-    runs: RunStore,
+    runs: RunStore & LockDigests,
     runner: SyncRunner,
     log: Logger = nullLogger(),
     steadyKinds: () => Promise<ReadonlySet<string>> = steadyStepKinds,
@@ -172,7 +173,7 @@ export class JobScheduler {
     now: number,
   ): { at: number; trigger: RunTrigger; selfStarted?: boolean } | undefined {
     if ((this.#deferred.get(job.id)?.nextAttemptAtMs ?? 0) > now) return undefined;
-    const recent = withScheduling(
+    const recent = withLockDigests(
       this.#runs,
       this.#runs.list({ jobId: job.id, limit: QUIET_LOOKBACK }),
     );

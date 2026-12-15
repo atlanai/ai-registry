@@ -22,11 +22,10 @@ import {
   type FinishRun,
   MAX_PAGE_SIZE,
   type RunQuery,
-  type RunScheduling,
   type RunStore,
 } from "#core/run/store.ts";
 import { stateDir } from "#core/store/paths.ts";
-import { toCounts, toEvent, toRun, toScheduling } from "./store-rows.ts";
+import { toCounts, toEvent, toRun } from "./store-rows.ts";
 import {
   ACTIVE,
   RUN_EVENTS_PER_ACCOUNT,
@@ -260,7 +259,8 @@ export class SqliteRunStore implements RunStore {
     return row === undefined ? undefined : toEvent(row as Row);
   }
 
-  scheduling(runIds: readonly string[]): Map<string, RunScheduling> {
+  /** By run id; a run that recorded none, or a value in a shape this daemon does not read, is left out. */
+  lockDigests(runIds: readonly string[]): Map<string, string> {
     if (runIds.length === 0) return new Map();
     const holes = runIds.map(() => "?").join(", ");
     const rows = this.#prepare(
@@ -268,10 +268,9 @@ export class SqliteRunStore implements RunStore {
          WHERE event_type = ? AND run_id IN (${holes})`,
     ).all(RunEventType.Finished, ...runIds) as Row[];
     return new Map(
-      rows.flatMap((row) => {
-        const kept = toScheduling(row);
-        return Object.keys(kept).length === 0 ? [] : [[String(row.run_id), kept] as const];
-      }),
+      rows.flatMap((row) =>
+        typeof row.lock_digest === "string" ? [[String(row.run_id), row.lock_digest] as const] : [],
+      ),
     );
   }
 

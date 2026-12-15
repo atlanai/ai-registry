@@ -37,14 +37,10 @@ export interface AppendRunEvent {
   data?: unknown;
 }
 
-/** What the scheduler keeps about a finished run beyond its record. */
-export interface RunScheduling {
-  /** The scope's lock as the run left it. */
-  lockDigest?: string;
-}
-
-export interface FinishRun extends RunScheduling {
+export interface FinishRun {
   state: TerminalRunState;
+  /** The scope's lock as the run's own changes left it. */
+  lockDigest?: string;
   finishedAtMs: number;
   errorCode?: string;
   retryable?: boolean;
@@ -77,8 +73,6 @@ export interface RunStore {
    */
   notableEvents(runId: string): RunEvent[];
   lastEvent(runId: string): RunEvent | undefined;
-  /** By run id; a run that recorded none is left out. */
-  scheduling(runIds: readonly string[]): ReadonlyMap<string, RunScheduling>;
   abandonActive(atMs: number): number;
   close(): void;
 }

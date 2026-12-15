@@ -1,6 +1,5 @@
 import type { ArtifactKind } from "#adapter/kinds.ts";
 import type { ItemOutcome, RunCounts, RunEvent, RunRecord, RunState } from "#core/run/model.ts";
-import type { RunScheduling } from "#core/run/store.ts";
 import type { Disposition } from "#core/sync/model.ts";
 import type { SyncOperation } from "#core/sync/policy.ts";
 
@@ -39,11 +38,6 @@ function integer(value: unknown): number {
 
 function optionalInteger(value: unknown): number | undefined {
   return value === null || value === undefined ? undefined : integer(value);
-}
-
-/** A value another daemon wrote in a shape this one does not read is left out. */
-export function toScheduling(row: Row): RunScheduling {
-  return typeof row.lock_digest === "string" ? { lockDigest: row.lock_digest } : {};
 }
 
 export function toCounts(row: Row): RunCounts {

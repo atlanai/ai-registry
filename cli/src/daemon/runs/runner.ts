@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { resolveAccount } from "#accounts/service.ts";
 import { sha256 } from "#adapter/spec/canonical.ts";
 import { quoted } from "#adapter/text.ts";
@@ -7,9 +6,9 @@ import { stopGit } from "#adapters/git/api.ts";
 import { expandSteps, orderSteps } from "#core/config/jobs.ts";
 import { type Account, isScopeStep, type Job, type RegistryConfig } from "#core/config/model.ts";
 import { readConfig } from "#core/config/repository.ts";
-import { isMissing } from "#core/fs/path.ts";
 import type { StepContribution, StepRunResult } from "#core/host/extend.ts";
 import { stepContribution, stepOn } from "#core/host/load.ts";
+import { formatLock, readLock } from "#core/lock.ts";
 import { nullLogger } from "#core/log/logger.ts";
 import type { Logger } from "#core/log/model.ts";
 import {
@@ -257,6 +256,7 @@ export class SyncRunner {
     let state: TerminalRunState = "succeeded";
     let errorCode: string | undefined;
     let retryable: boolean | undefined;
+    let lockDigest: string | undefined;
 
     if (work.steps.length > 0) {
       const result = await executeSync({
@@ -272,6 +272,8 @@ export class SyncRunner {
       state = result.state;
       errorCode = result.errorCode;
       retryable = result.retryable;
+      // Only this job's own changes, read before an adapter step or another job moves the lock.
+      if (result.counts.changed > 0) lockDigest = await lockDigestOf(work);
     }
 
     for (const step of adapters) {
@@ -300,8 +302,6 @@ export class SyncRunner {
       }
     }
 
-    // A job with no scope would read the user scope's lock, which another job moves.
-    const lockDigest = work.steps.length > 0 ? await lockDigestOf(work) : undefined;
     return {
       counts,
       state,
@@ -392,13 +392,8 @@ export async function stepHandler(
 /** What the run left installed, so the scheduler can tell a job going round from one getting on. */
 async function lockDigestOf(work: ScopeWork): Promise<string | undefined> {
   try {
-    const { lock } = scopeRoots(syncOptions(work, undefined), work.root);
-    return sha256(
-      await readFile(lock, "utf8").catch((error: unknown) => {
-        if (isMissing(error)) return "";
-        throw error;
-      }),
-    );
+    // Parsed, so an older aireg's layout of the same rows reads as the same state.
+    return sha256(formatLock(await readLock(scopeRoots(syncOptions(work, undefined), work.root))));
   } catch {
     // Unknown is never a cycle, so the job keeps its plain interval.
     return undefined;
