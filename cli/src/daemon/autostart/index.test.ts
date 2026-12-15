@@ -59,6 +59,15 @@ unix("autostart", () => {
       });
     });
 
+    test("names the fixed macOS copy over current", async ({ home }) => {
+      const install = await standalone(home.aireg);
+      const stable = join(home.aireg, "cli", "aireg");
+      await writeFile(stable, "binary\n");
+      const options = { entry: install.version, uid: 501, accountHome: home.dir };
+      expect(serviceSpec({ ...options, platform: "darwin" }).daemon[0]).toBe(stable);
+      expect(serviceSpec({ ...options, platform: "linux" }).daemon[0]).toBe(install.current);
+    });
+
     test("keeps the Windows copy even when a current folder exists", async ({ home }) => {
       const install = await standalone(home.aireg);
       const spec = serviceSpec({
@@ -233,6 +242,23 @@ unix("autostart", () => {
       );
       expect(fake.calls.filter((call) => !call.startsWith("launchctl print"))).toEqual([]);
       expect((await autostartState(options))?.current).toBe(true);
+      expect(await refreshAutostart(options)).toBe(false);
+    });
+
+    test("moves a definition running current onto the fixed macOS copy", async ({ home }) => {
+      const install = await standalone(home.aireg);
+      await shimDefinition(home, install.current, install.version);
+      const stable = join(home.aireg, "cli", "aireg");
+      await writeFile(stable, "binary\n");
+      const options = {
+        platform: "darwin" as const,
+        entry: install.version,
+        exec: fakeExec().exec,
+        uid: 501,
+        accountHome: home.dir,
+      };
+      expect(await refreshAutostart(options)).toBe(true);
+      expect(await readFile(plist(home.dir), "utf8")).toContain(`<string>${stable}</string>`);
       expect(await refreshAutostart(options)).toBe(false);
     });
 

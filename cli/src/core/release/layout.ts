@@ -19,6 +19,11 @@ export function currentBin(env: NodeJS.ProcessEnv = process.env): string {
   return join(currentLink(env), executableFile());
 }
 
+/** A fixed path for the macOS daemon: privacy grants are keyed to the executable's real path. */
+export function stableBin(env: NodeJS.ProcessEnv = process.env): string {
+  return join(cliRoot(env), executableFile());
+}
+
 export function versionBin(version: string, env: NodeJS.ProcessEnv = process.env): string {
   return join(versionDir(version, env), executableFile());
 }
