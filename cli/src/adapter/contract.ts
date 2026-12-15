@@ -211,7 +211,7 @@ export interface SourceContext {
   onBytes: (count: number) => void;
   /**
    * The User-Agent aireg sends, such as `aireg/0.2.0 (darwin; arm64) node/24.11.0`, for an adapter
-   * to send on its own requests, alone or after its own product token. Absent on older aireg.
+   * to send on its own requests, alone or followed by its own product token. Absent on older aireg.
    */
   userAgent?: string | undefined;
   /** This adapter's own folder, kept between runs and made on first ask; deleting it costs a refetch. */

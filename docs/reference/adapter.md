@@ -94,7 +94,7 @@ Everything `@atlanai/aireg` exports is the contract, and every export carries it
 | `ready` | The prerequisites it needs on this machine, which `aireg doctor` reports. |
 | `connect` | Opens a `SourceHandle` for one registry: `resolve`, `fetch` and `close`, and `publish`, `unpublish` and `localRoot` where it has them. |
 
-`connect` takes a `SourceContext`: the registry's address and config, its credential, a cancel signal, request limits, a cache folder, and `userAgent`, the `User-Agent` aireg sends on its own requests, such as `aireg/0.2.0 (darwin; arm64) node/24.11.0`. An adapter that makes HTTP requests sends it, alone or after a product token of its own such as `acme-adapter/1.4.0 aireg/0.2.0 (darwin; arm64) node/24.11.0`, so a registry sees every client the same way. An older aireg leaves it out.
+`connect` takes a `SourceContext`: the registry's address and config, its credential, a cancel signal, request limits, a cache folder, and `userAgent`, the `User-Agent` aireg sends on its own requests, such as `aireg/0.2.0 (darwin; arm64) node/24.11.0`. An adapter that makes HTTP requests sends it, alone or followed by a product token of its own such as `aireg/0.2.0 (darwin; arm64) node/24.11.0 acme-adapter/1.4.0`, so a registry sees every client the same way. An older aireg leaves it out.
 
 A failure is an `AdapterError` with one of six `Failure` classes, which decide whether aireg retries it and what it tells the person. `assertAdapterCompliance` checks an adapter against a registry it can read.
 
