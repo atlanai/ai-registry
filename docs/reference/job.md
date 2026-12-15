@@ -98,6 +98,8 @@ Lists recent runs, newest first: each run's state, mode, job, what started it, w
 
 A job whose registry takes no publishes, such as a git one, skips the skills and agents written here rather than reporting them every run.
 
+A job holds an artifact that keeps undoing its own changes. When three runs in a row added it, removed it and added it again, or the other way round, with the same contents each time and no change to aireg's configuration, the next run that would undo it again leaves it as it is. The artifact is shown as `flapping`, the run ends needing your attention, and the job's other artifacts keep syncing. It stays held on later runs until the configuration changes, as when you edit the job, or you run [`aireg job retry`](#aireg-job-retry) on the run that held it.
+
 A run's state is `queued`, `running`, `succeeded`, `attention`, `partial`, `failed`, `timed_out`, `canceled` or `abandoned`. A run is `abandoned` when the daemon stopped during it.
 
 `runs` starts the daemon if it isn't running, as `retry` and `cancel` do.
@@ -111,7 +113,7 @@ A run's state is `queued`, `running`, `succeeded`, `attention`, `partial`, `fail
 
 ## aireg job retry
 
-Starts a new run of the same job and mode as an earlier run. Only a run that can be retried qualifies: one that timed out, was abandoned when the daemon stopped, was canceled because the scope was busy, or failed with a temporary error. A run that failed for another reason can't be retried; fix the cause, then run `aireg job start`.
+Starts a new run of the same job and mode as an earlier run. Only a run that can be retried qualifies: one that timed out, was abandoned when the daemon stopped, was canceled because the scope was busy, failed with a temporary error, or held artifacts as `flapping`. Retrying a run that held artifacts makes the changes it held back. A run that failed for another reason can't be retried; fix the cause, then run `aireg job start`.
 
 ## aireg job cancel
 

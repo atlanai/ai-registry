@@ -1,6 +1,6 @@
 import { isAdapterError } from "#adapter/index.ts";
 import { failureCode, type ItemOutcome, RunErrorCode } from "#core/run/model.ts";
-import { artifactKey, type SyncExecutionHooks, type SyncOutcome } from "./decide.ts";
+import { artifactKey, itemData, type SyncExecutionHooks, type SyncOutcome } from "./decide.ts";
 
 export interface PublishTally {
   /** Staged and handed to the adapter. */
@@ -38,7 +38,7 @@ export function settlePublished(
           errorCode: RunErrorCode.InReview,
           retryable: false,
         },
-        { detail: reason },
+        itemData(item, reason),
       );
       continue;
     }
@@ -62,7 +62,7 @@ export function settlePublished(
         operation: item.operation,
         ...(failed ? failureCode(error) : {}),
       },
-      failed && isAdapterError(error) ? { detail: error.message } : undefined,
+      itemData(item, failed && isAdapterError(error) ? error.message : undefined),
     );
   }
   return settled;

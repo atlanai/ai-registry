@@ -7,7 +7,13 @@ import type { Account } from "#core/config/model.ts";
 import { withLease } from "#core/lease/lease.ts";
 import type { RegistrySource } from "#core/manifest/model.ts";
 import { movedPluginLinks } from "#core/plan/projection.ts";
-import { type ItemOutcome, RunEventType, type RunMode, type RunPhase } from "#core/run/model.ts";
+import {
+  type ItemOutcome,
+  RunErrorCode,
+  RunEventType,
+  type RunMode,
+  type RunPhase,
+} from "#core/run/model.ts";
 import { backupStamp } from "#core/store/backups.ts";
 import type { SyncOperation } from "#core/sync/policy.ts";
 import type { CommonOptions } from "#engine/options.ts";
@@ -16,6 +22,8 @@ import { type Claim, moveAside, surveyClaims } from "./claim.ts";
 import {
   artifactKey,
   classify,
+  type Holds,
+  itemData,
   LOCAL_WRITES,
   type Overrides,
   outcomeOf,
@@ -50,6 +58,7 @@ export interface ExecuteSyncOptions {
   signal: AbortSignal;
   hooks: SyncExecutionHooks;
   overrides?: Overrides | undefined;
+  holds?: Holds | undefined;
 }
 
 interface SyncRun {
@@ -60,6 +69,7 @@ interface SyncRun {
   signal: AbortSignal;
   hooks: SyncExecutionHooks;
   overrides: Overrides;
+  holds: Holds | undefined;
   common: CommonOptions;
   publishable: Publishable;
   rescan: (loaded: Loaded) => Promise<Scan>;
@@ -131,6 +141,7 @@ async function executeScanned(
     signal: options.signal,
     hooks: options.hooks,
     overrides: options.overrides ?? new Map(),
+    holds: options.holds,
     common,
     publishable: await publishableTo(options.account, registryOf(loaded, options.account)),
     rescan: scannerFor(options, common, scanning),
@@ -238,6 +249,7 @@ function classifyScan(run: SyncRun, scoped: Scoped, current: Scan): ReturnType<t
     mode: run.mode,
     overrides: run.overrides,
     publishable: run.publishable,
+    holds: run.holds,
   });
 }
 
@@ -278,8 +290,9 @@ function reportOutcome(outcome: SyncOutcome, hooks: SyncExecutionHooks): void {
       ...(outcome.failure === undefined
         ? {}
         : { errorCode: outcome.failure.code, retryable: outcome.failure.retryable }),
+      ...(outcome.held === undefined ? {} : { errorCode: RunErrorCode.Flapping }),
     },
-    outcome.detail === undefined ? undefined : { detail: outcome.detail },
+    itemData(outcome, outcome.detail),
   );
 }
 

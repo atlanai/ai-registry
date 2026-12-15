@@ -31,6 +31,7 @@ import { executeSync } from "#engine/sync/execute.ts";
 import type { RunScope } from "#engine/sync/narrow.ts";
 import { type ScopeWork, workOf } from "#engine/sync/work.ts";
 import { CANCELED, classifyFailure, SHUTDOWN, TIMED_OUT } from "./failure.ts";
+import { flapHolds } from "./flapping.ts";
 
 /** Which terminal state wins when steps disagree. */
 const WORSE = {
@@ -69,6 +70,8 @@ interface RunOptions {
   overrides?: ReadonlyMap<string, SyncOperation>;
   /** Never persisted, so the run records no job id and the one-run-per-job index skips it. */
   ephemeral?: Target;
+  /** A person asked again for what earlier runs held back as flapping. */
+  retryHeld?: boolean;
 }
 
 export interface SyncRunnerOptions {
@@ -80,6 +83,7 @@ interface RunRequest extends Target {
   run: RunRecord;
   refs: RunScope;
   overrides: ReadonlyMap<string, SyncOperation> | undefined;
+  retryHeld: boolean;
 }
 
 interface RunEnd {
@@ -113,7 +117,7 @@ export class SyncRunner {
     jobId: string,
     mode: RunMode,
     trigger: RunTrigger,
-    { refs, overrides, ephemeral }: RunOptions = {},
+    { refs, overrides, ephemeral, retryHeld = false }: RunOptions = {},
   ): Promise<RunRecord> {
     const config = await readConfig();
     const { job, account } = ephemeral ?? resolveTarget(config, jobId);
@@ -141,7 +145,7 @@ export class SyncRunner {
     const run = this.#store.create(input);
     this.#emitLast(run.id);
     if (asked !== undefined) this.#oneOff.set(asked, run.id);
-    const worker = this.#execute({ run, job, account, refs, overrides });
+    const worker = this.#execute({ run, job, account, refs, overrides, retryHeld });
     this.#workers.set(run.id, worker);
     void worker
       .finally(() => {
@@ -231,7 +235,7 @@ export class SyncRunner {
   }
 
   async #run(
-    { run, job, account, refs, overrides }: RunRequest,
+    { run, job, account, refs, overrides, retryHeld }: RunRequest,
     signal: AbortSignal,
     tally: Tally,
   ): Promise<StepRunResult> {
@@ -261,6 +265,7 @@ export class SyncRunner {
         signal,
         hooks,
         overrides,
+        holds: retryHeld ? undefined : flapHolds(this.#store, run),
       });
       counts = result.counts;
       state = result.state;

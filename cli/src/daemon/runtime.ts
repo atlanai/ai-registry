@@ -20,6 +20,7 @@ import {
   isTerminal,
   RUN_MODES,
   RUN_STATES,
+  RunErrorCode,
   type RunEvent,
   type RunRecord,
 } from "#core/run/model.ts";
@@ -328,7 +329,11 @@ export class DaemonRuntime {
         hint: `Run \`aireg job start ${original.jobId}\` to run its job again.`,
       });
     }
-    if (!original.retryable) {
+    // A plain new run would hold the same items again, so retrying is how a person lets them move.
+    const held = this.#runs
+      .notableEvents(runId)
+      .some((event) => event.errorCode === RunErrorCode.Flapping);
+    if (!original.retryable && !held) {
       throw new AiregError(
         `Run ${quoted(runId)} cannot be retried, because running it again would end the same way.`,
         {
@@ -337,7 +342,9 @@ export class DaemonRuntime {
         },
       );
     }
-    return { run: await this.#runner.start(original.jobId, original.mode, "manual") };
+    return {
+      run: await this.#runner.start(original.jobId, original.mode, "manual", { retryHeld: held }),
+    };
   }
 
   async #cancel(raw: unknown): Promise<{ run: RunRecord }> {

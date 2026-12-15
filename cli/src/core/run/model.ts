@@ -67,6 +67,8 @@ export const RunErrorCode = {
   ScopeUnmatched: "run_scope_unmatched",
   SyncFailed: "sync_failed",
   InReview: "in_review",
+  /** On one item: held after undoing its own last change with nothing else moving. */
+  Flapping: "flapping",
 } as const;
 
 export type RunErrorCode = (typeof RunErrorCode)[keyof typeof RunErrorCode] | `adapter_${Failure}`;

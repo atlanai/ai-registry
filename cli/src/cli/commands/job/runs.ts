@@ -13,6 +13,7 @@ import { AiregError, ErrorCode } from "#core/errors.ts";
 import {
   isActive,
   isTerminal,
+  RunErrorCode,
   type RunEvent,
   RunEventType,
   type RunRecord,
@@ -81,6 +82,7 @@ export const runs = action({
     printRuns(printer, [result.run], result.reasons);
     for (const event of result.events) printEvent(printer, event, result.reasons.get(event.runId));
     nextStep(printer, result.root);
+    retryHeld(printer, result.run.id, result.events.some(heldBack));
   },
 });
 
@@ -157,7 +159,9 @@ async function follow(printer: Printer, client: RpcClient, runId: string): Promi
   const { run } = await existing(runId, () => client.request("run.get", { runId }));
   if (printer.format !== "json") printRuns(printer, [run], await reasonsFor([run]));
   let end: RunEvent | undefined;
+  let held = false;
   await followRun(client, runId, (event) => {
+    held ||= heldBack(event);
     if (event.eventType === RunEventType.Finished) end = event;
     else printEvent(printer, event);
   });
@@ -165,6 +169,7 @@ async function follow(printer: Printer, client: RpcClient, runId: string): Promi
   if (printer.format === "json") return;
   const { run: ended } = await client.request("run.get", { runId });
   nextStep(printer, await attentionRoot(ended));
+  retryHeld(printer, runId, held);
 }
 
 function printRuns(printer: Printer, runs: readonly RunRecord[], reasons: Reasons): void {
@@ -234,6 +239,15 @@ function nextStep(printer: Printer, root: string | undefined): void {
       ? "Run `aireg sync -g --dry-run` to see what each one needs."
       : `Run \`aireg sync --dry-run\` in ${underHome(root)} to see what each one needs.`,
   );
+}
+
+function heldBack(event: RunEvent): boolean {
+  return event.errorCode === RunErrorCode.Flapping;
+}
+
+function retryHeld(printer: Printer, runId: string, held: boolean): void {
+  if (!held) return;
+  printer.hint(`Run \`aireg job retry ${runId}\` to make the changes it held back.`);
 }
 
 function listText(printer: Printer, { runs, reasons }: Listed, job: string | undefined): void {

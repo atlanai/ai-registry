@@ -230,7 +230,11 @@ export default {
   },
   async connect(context) {
     return {
-      resolve: async (want) => ({ artifacts: await list(context, want) }),
+      resolve: async (want) => ({
+        artifacts: await list(context, want),
+        // Opt-in, so a test can stand for a registry whose listing says what it deleted.
+        ...(process.env.AIREG_DEV_COMPLETE === "1" ? { complete: true } : {}),
+      }),
       fetch: (artifact, file) => read(context, artifact, file),
       publish: async (changes) => {
         for (const change of changes) await publish(context, change);

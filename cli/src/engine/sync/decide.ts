@@ -36,10 +36,50 @@ export interface SyncOutcome {
   detail?: string;
   /** How a send settled once the source answered; the counts follow it over the plan. */
   settled?: ItemOutcome;
+  /** The bytes an add or a removal acts on, so a later run can tell the same change come back. */
+  content?: string;
+  /** The operation a flapping hold kept back; `operation` is then `attention`. */
+  held?: SyncOperation;
 }
 
 /** Keyed by `artifactKey`, and wins over the policy for that one artifact only. */
 export type Overrides = ReadonlyMap<string, SyncOperation>;
+
+/** Keyed by `artifactKey`: an item that keeps undoing itself is not moved that way again. */
+export type Holds = ReadonlyMap<string, Hold>;
+
+export interface Hold {
+  direction: Direction;
+  content: string;
+}
+
+export type Direction = "add" | "remove";
+
+// Keyed by name, since history read back from a run's events is only text.
+const DIRECTIONS = new Map<string, Direction>([
+  ["pull", "add"],
+  ["publish", "add"],
+  ["remove-local", "remove"],
+  ["archive", "remove"],
+]);
+
+export function directionOf(operation: string | undefined): Direction | undefined {
+  return operation === undefined ? undefined : DIRECTIONS.get(operation);
+}
+
+/** Whichever digest names the bytes the operation adds or takes away. */
+function contentOf(operation: SyncOperation, { base, local, upstream }: Digests) {
+  switch (directionOf(operation)) {
+    case "add":
+      return operation === "pull" ? upstream : local;
+    case "remove":
+      return base;
+    case undefined:
+      return undefined;
+  }
+}
+
+const HELD_DETAIL = "held, since it kept being added and removed with nothing else changing";
 
 export interface SyncExecution {
   state: TerminalRunState;
@@ -113,6 +153,7 @@ export interface ClassifyInput {
   mode: RunMode;
   overrides: Overrides;
   publishable?: Publishable;
+  holds?: Holds | undefined;
 }
 
 export function classify(input: ClassifyInput): Classified {
@@ -140,11 +181,13 @@ export function classify(input: ClassifyInput): Classified {
     const owner = scan.pinned?.artifacts[item.name]?.registry;
     if (owner !== undefined && owner !== registry) continue;
     if (!relevant(mode, item.disposition)) continue;
-    const chosen = withoutPublishing(
+    const proposed = withoutPublishing(
       withLocalRemoval(item, decide(policy, overrides, item, item.disposition, item.digests)),
       publishable(item.kind),
     );
-    outcomes.set(artifactKey(item.kind, item.name), decided(item, chosen));
+    const outcome = heldBack(decided(item, proposed), input.holds, overrides);
+    const chosen = outcome.operation;
+    outcomes.set(artifactKey(item.kind, item.name), outcome);
     if (LOCAL_WRITES.includes(chosen)) writes.add(item.name);
     if (item.disposition === "synced" && unrecorded(scan, item)) writes.add(item.name);
     if (chosen === "publish" || chosen === "archive") mutates = true;
@@ -213,6 +256,7 @@ function decide(
 
 function decided(item: SyncItem, operation: SyncOperation): SyncOutcome {
   const { failure, detail } = item;
+  const content = contentOf(operation, item.digests);
   return {
     artifact: item.name,
     kind: item.kind,
@@ -220,7 +264,40 @@ function decided(item: SyncItem, operation: SyncOperation): SyncOutcome {
     operation,
     ...(failure === undefined ? {} : { failure }),
     ...(detail === undefined ? {} : { detail }),
+    ...(content === undefined ? {} : { content }),
   };
+}
+
+// A person's override is a decision about this artifact, so no hold stands in its way.
+function heldBack(
+  outcome: SyncOutcome,
+  holds: Holds | undefined,
+  overrides: Overrides,
+): SyncOutcome {
+  const key = artifactKey(outcome.kind, outcome.artifact);
+  const hold = holds?.get(key);
+  const holding =
+    hold !== undefined &&
+    !overrides.has(key) &&
+    outcome.failure === undefined &&
+    directionOf(outcome.operation) === hold.direction &&
+    outcome.content === hold.content;
+  if (!holding) return outcome;
+  return { ...outcome, operation: "attention", held: outcome.operation, detail: HELD_DETAIL };
+}
+
+/** What an item's event carries beyond its outcome, or nothing when that is empty. */
+export function itemData(
+  outcome: SyncOutcome,
+  detail: string | undefined,
+): Record<string, string> | undefined {
+  const { content, held } = outcome;
+  const data = {
+    ...(detail === undefined ? {} : { detail }),
+    ...(content === undefined ? {} : { content }),
+    ...(held === undefined ? {} : { held }),
+  };
+  return Object.keys(data).length === 0 ? undefined : data;
 }
 
 // Agreed with the registry, but the lock records nothing or an older serve, as after a publish:
