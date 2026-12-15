@@ -163,7 +163,7 @@ jobs:
       actions: read
       security-events: write
 
-  # One job per platform; each name is a required check, and a job that path selection skips passes it.
+  # Each job name is a required check, which a job that path selection skips still passes.
   compat-node-min:
     name: CLI compatibility (Node 22.20.0, ubuntu-latest)
     needs: changes
@@ -219,7 +219,7 @@ jobs:
         shell: bash
         run: |
           [ -z "${CI_UMASK:-}" ] || umask "$CI_UMASK"
-          pnpm run test --maxWorkers="$(node -p 'Math.ceil(require("node:os").availableParallelism() * 1.5)')"
+          pnpm run test ${SHARD:+--shard="$SHARD"} --maxWorkers="$(node -p 'Math.ceil(require("node:os").availableParallelism() * 1.5)')"
         env:
           GIT_AUTHOR_NAME: ci
           GIT_AUTHOR_EMAIL: ci@example.com
@@ -248,25 +248,60 @@ jobs:
       CI_NODE_VERSION: "26.12.1"
     steps: *compat-steps
 
-  compat-macos:
-    name: CLI compatibility (Node 24, macos-latest)
+  compat-macos-shard:
+    name: CLI tests (Node 24, macos-latest, ${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.cli == 'true'
     runs-on: macos-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The slower runners take two shards to finish with the Ubuntu jobs.
+        shard: [1/2, 2/2]
     env:
       CI_NODE_VERSION: "26.12.1"
+      SHARD: ${{ matrix.shard }}
     steps: *compat-steps
 
-  compat-windows:
-    name: CLI compatibility (Node 24, windows-latest)
+  # Keeps the required check name over the shards.
+  compat-macos:
+    name: CLI compatibility (Node 24, macos-latest)
+    needs: [changes, compat-macos-shard]
+    if: always() && needs.changes.outputs.cli == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps: &gate-steps
+      - name: Every shard passed
+        working-directory: .
+        run: test "$PASSED" = true
+        env:
+          PASSED: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
+
+  compat-windows-shard:
+    name: CLI tests (Node 24, windows-latest, ${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.cli == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # The slower runners take two shards to finish with the Ubuntu jobs.
+        shard: [1/2, 2/2]
     env:
       CI_NODE_VERSION: "26.12.1"
+      SHARD: ${{ matrix.shard }}
     steps: *compat-steps
+
+  # Keeps the required check name over the shards.
+  compat-windows:
+    name: CLI compatibility (Node 24, windows-latest)
+    needs: [changes, compat-windows-shard]
+    if: always() && needs.changes.outputs.cli == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps: *gate-steps
 
   # Each target is built and run on its own platform, so every binary is
   # proven to start where it ships.
