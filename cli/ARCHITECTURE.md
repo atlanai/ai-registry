@@ -92,15 +92,15 @@ Vitest runs five projects. `pnpm test` runs them all, and `pnpm run test:unit`, 
 |---|---|---|
 | unit | `src/**/*.test.ts` beside the code, the tests in `scripts/` and `packaging/`, and `test/architecture.test.ts` | One module at a time, in process, and the import directions between layers. |
 | integration | `test/integration/` | Several modules together, in process, such as a client driving the daemon. |
-| e2e | `test/e2e/`, `test/scenarios/` | The built CLI in an isolated home, including the root `--help` page; each command's own page is snapshotted by `cli/help/print.test.ts`. |
-| contract | `test/contract/` | The JSON Schemas against the spec, the generated schemas against their definitions, and, in `test/contract/output/<command>.test.ts`, each command's real `--json` data against its published schema. |
+| e2e | `test/e2e/`, `test/scenarios/` | The built CLI in an isolated home, including the root `--help` page. |
+| contract | `test/contract/` | The JSON Schemas against the spec, the generated schemas against their definitions, and each command's real `--json` data against its published schema, grouped by area in `test/contract/output/`. |
 | conformance | `test/conformance/` | Each target against its evidence: what aireg places, and, with `AIREG_CONFORMANCE=1` and the target installed, what the target itself loads. |
 
 A test that starts a daemon runtime, opens a socket or drives a client against a server is an integration test even when it covers one module, under `test/integration/<area>/`; the module's own test file keeps its in-process tests.
 
-A command is tested in two tiers: its `parse`, from argv to options with no I/O, and its `run`, against a test printer or through the built CLI, where the contract test checks the `--json` data and the scenarios check the text.
+Tests pin behavior a person or a program relies on, so most live in e2e, scenarios and contract: a command is tested through the built CLI, where the contract test checks its `--json` data and the scenarios and e2e tests check its text, exit status and files. A unit test beside the code is kept for a pure function with many inputs the CLI cannot reach cheaply, such as ref and version resolution, path containment, redaction and Windows paths, and for a security boundary. [CONTRIBUTING.md](../CONTRIBUTING.md#tests) says when a change needs a test.
 
-`test/kit/` holds what tests share: fixtures that give each test its own home, project, daemon and git identity and clean them up, builders for registries, manifests, locks and plans, and one redaction for paths, digests, times and versions. `test/fixtures/` holds static files only.
+`test/kit/` holds what tests share: fixtures that give each test its own home, project, daemon and git identity and clean them up, builders for registries, manifests and locks, and one redaction for paths, digests, times and versions. `test/fixtures/` holds static files only.
 
 A scenario in `test/scenarios/*.md` is a CLI session: `$ aireg ...` lines with the output expected, `? <code>` for an exit status, and `file` blocks for what should be on disk. `UPDATE_SCENARIOS=1` rewrites the expected output after a deliberate change.
 

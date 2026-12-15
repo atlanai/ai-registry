@@ -45,9 +45,7 @@ export default defineConfig({
       exclude: ["**/*.test.ts"],
       reporter: ["text-summary", "lcov"],
       reportsDirectory: "coverage",
-      // `test:coverage` runs only the in-process projects: V8 cannot see the CLI the e2e suites spawn.
-      // Two points under what the suite covers, for platform skips; raise them as coverage grows.
-      thresholds: { lines: 71, functions: 70, branches: 61, statements: 69 },
+      // Reported, not enforced: most behavior is tested through the spawned CLI, which V8 cannot see.
     },
   },
 });

@@ -32,7 +32,8 @@ Do not hand-edit these. Change the source, then regenerate:
 
 - Touch only the requested scope, follow existing style, and avoid speculative abstractions. Report unrelated findings separately.
 - Do not change the canonical instructions through the `CLAUDE.md` symlink.
-- Production code changes come with tests that fail without the change.
+- Test user-visible behavior, not internals. Follow [Tests](CONTRIBUTING.md#tests): a bug fix or behavior change gets one test that fails without it, at the CLI level by default; a refactor gets none.
+- Do not add tests of private helpers, constants, call order or mocks of our own modules, and delete such a test when a change breaks it.
 
 ## Commits
 

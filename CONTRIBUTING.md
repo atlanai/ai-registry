@@ -61,11 +61,22 @@ The schemas in `cli/schema/` are generated. Edit the definitions under `cli/scri
 
 `THIRD_PARTY_NOTICES.txt` is generated too. After changing production dependencies or the Bun version, run `pnpm run notices`. CI runs `pnpm run notices --check`, which fails on a stale file or a license outside the allowlist.
 
-Add a test that fails without your change and passes with it, written against the public interface.
-
 Opt in to local pre-push checks with `git config core.hooksPath .githooks`; this replaces `.git/hooks` for this clone. The hook runs the typecheck and changed-file lint, requires a clean `cli/` working tree, and accepts only the checked-out commit. Set `LINT_BASE` to override the default comparison base, `origin/main`.
 
 Run the hook regression tests with `python3 -m unittest discover -s tools -p test_pre_push.py`.
+
+#### Tests
+
+Tests pin what a person or a program using aireg relies on: the commands, their output and exit codes, the files written into each target, the `--json` data, the daemon's RPC and the adapter contract. Not every pull request adds a test.
+
+- **A bug fix or a behavior change** adds one test that fails without the change. Write it against the built CLI in `test/e2e/` or as a scenario in `test/scenarios/`, or extend the command's contract test in `test/contract/output/`.
+- **A refactor, docs or a dependency bump** adds no test. The existing tests pass unchanged; if one has to change, it was testing internals, so delete it or move it to the public surface.
+- **A unit test** beside the code is for a pure function with many inputs that the CLI cannot reach cheaply: ref and version resolution, manifest and lockfile validation, path containment, redaction, Windows paths. Use a table, not one `it` per case.
+- **Test one behavior once.** Check whether a test already covers it before you add one, and add a variant only when it exercises something the change touches.
+- **Do not test** private helpers, constants, option plumbing, call order or intermediate objects, and do not mock aireg's own modules. Fake only what crosses the process: the network, the clock, the OS.
+- **No coverage target.** Coverage is reported, not enforced; a test kept only for the number costs more than it catches.
+
+In the pull request, say what you ran against the real CLI and what it showed.
 
 ### Spec and schemas
 
