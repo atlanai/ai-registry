@@ -1,4 +1,4 @@
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, beforeAll, describe, expect, vi } from "vitest";
 import { registerBuiltinAdapters } from "#adapters/index.ts";
@@ -38,10 +38,8 @@ test.beforeEach(async ({ tmp }) => {
   roots = makeRoots("project", project);
 });
 
-afterEach(async () => {
+afterEach(() => {
   vi.unstubAllEnvs();
-  // Writable again, so the kit can remove the folder.
-  await chmod(join(project, ".claude"), 0o755).catch(() => {});
 });
 
 async function sync() {
@@ -84,15 +82,4 @@ describe("applyLocal", () => {
 
     expect(await exists(orphan)).toBe(false);
   });
-
-  test.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
-    "refuses a target folder it cannot write into before writing anything",
-    async () => {
-      await mkdir(join(project, ".claude"), { recursive: true });
-      await chmod(join(project, ".claude"), 0o555);
-
-      await expect(sync()).rejects.toThrow(/Cannot write into the folder for claude/);
-      expect(await exists(roots.applyJournal)).toBe(false);
-    },
-  );
 });

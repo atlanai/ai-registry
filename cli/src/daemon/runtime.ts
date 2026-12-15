@@ -58,7 +58,7 @@ const DRAIN_MS = 2 * 60_000;
 const DRAIN_POLL_MS = 1_000;
 
 /** After the socket answers, so converting a large history never outlasts `daemon start`'s wait. */
-export const CONVERT_AFTER_MS = 5_000;
+const CONVERT_AFTER_MS = 5_000;
 
 export class DaemonRuntime {
   readonly #server: RpcServer;

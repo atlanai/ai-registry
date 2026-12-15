@@ -3,7 +3,6 @@ import { join, posix, sep } from "node:path";
 import { Ajv2020, type SchemaObject } from "ajv/dist/2020.js";
 import draft07 from "ajv/dist/refs/json-schema-draft-07.json" with { type: "json" };
 import { describe, expect, test } from "vitest";
-import { buildEnvelope } from "#adapter/index.ts";
 
 // The schemas live in the sibling `spec/` component, not in this package.
 const SCHEMAS = join(import.meta.dirname, "..", "..", "..", "spec", "schemas");
@@ -58,54 +57,25 @@ describe("the file spec schemas", () => {
     expect(check(compiler, "artifact.schema.json", read("artifact.json"))).toEqual([]);
   });
 
-  // The client normalizes what it reads and publishes nothing, so these are the
-  // deliberate differences, asserted so none of them changes by accident.
-  test("records where an envelope read from a working tree differs", () => {
-    // A working tree sits in no namespace, publishes no version, and has no
-    // kind document to carry, so a reader's envelope is not a publishable one.
-    const readFromATree = buildEnvelope({
-      kind: "skill",
-      metadata: { name: "lint" },
-      files: [
-        { path: "SKILL.md", digest: `sha256:${"b".repeat(64)}`, size: 3, urls: ["SKILL.md"] },
-      ],
-    });
-    expect(check(compiler, "artifact.schema.json", readFromATree).sort()).toEqual([
-      "/ must have required property 'spec'",
-      "/metadata must have required property 'namespace'",
-      "/metadata must have required property 'version'",
-    ]);
-  });
-});
-
-describe("the mcp_server kind", () => {
-  const compiler = ajv();
-  const DOCUMENT = "kinds/mcp_server.json#/$defs/document";
-  const read = (file: string): Record<string, unknown> =>
-    JSON.parse(readFileSync(join(MCP_SERVER, file), "utf8")) as Record<string, unknown>;
-
-  test("accepts the example server, its server.json checked by the MCP Registry schema", () => {
-    expect(check(compiler, "artifact-known-kinds.schema.json", read("artifact.json"))).toEqual([]);
-    expect(check(compiler, DOCUMENT, read("server.json"))).toEqual([]);
-    const renamed = { ...read("server.json"), name: "issue-tracker" };
-    expect(check(compiler, DOCUMENT, renamed)).toContain(
+  test("accept the example MCP server, its server.json held to the versions the spec vendors", () => {
+    const DOCUMENT = "kinds/mcp_server.json#/$defs/document";
+    const example = (file: string): Record<string, unknown> =>
+      JSON.parse(readFileSync(join(MCP_SERVER, file), "utf8")) as Record<string, unknown>;
+    const server = example("server.json");
+    expect(check(compiler, "artifact-known-kinds.schema.json", example("artifact.json"))).toEqual(
+      [],
+    );
+    expect(check(compiler, DOCUMENT, server)).toEqual([]);
+    expect(check(compiler, DOCUMENT, { ...server, name: "issue-tracker" })).toContain(
       '/name must match pattern "^[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+$"',
     );
-  });
-
-  test("takes only the server.json schema versions it vendors", () => {
-    const future = {
-      ...read("server.json"),
-      $schema: "https://static.modelcontextprotocol.io/schemas/2099-01-01/server.schema.json",
-    };
-    expect(check(compiler, DOCUMENT, future)).toContain(
+    const future = "https://static.modelcontextprotocol.io/schemas/2099-01-01/server.schema.json";
+    expect(check(compiler, DOCUMENT, { ...server, $schema: future })).toContain(
       "/$schema must be equal to one of the allowed values",
     );
-  });
-
-  test("holds only the slug and description in spec, never a copy of server.json", () => {
-    const envelope = read("artifact.json") as { spec: Record<string, unknown> };
-    envelope.spec.server = read("server.json");
+    // The envelope holds only the slug and description, never a copy of server.json.
+    const envelope = example("artifact.json") as { spec: Record<string, unknown> };
+    envelope.spec.server = server;
     expect(check(compiler, "artifact-known-kinds.schema.json", envelope)).toContain(
       "/spec must NOT have additional properties",
     );
@@ -120,9 +90,6 @@ describe("the derived_from relationship", () => {
       string,
       unknown
     >;
-  const FORK = "fork-registry/artifacts/platform/skill/pr-review/1.0.0";
-  const COPY = "fork-registry/artifacts/platform/skill/pr-review-security/1.0.0";
-  const UPSTREAM = "acme-registry/artifacts/engineering/skill/pr-review/1.2.0";
   const both = (document: unknown): string[] => [
     ...check(compiler, "artifact.schema.json", document),
     ...check(compiler, "artifact-known-kinds.schema.json", document),
@@ -133,54 +100,34 @@ describe("the derived_from relationship", () => {
     registry_url: "https://registry.acme.example",
     digest: `sha256:${"a".repeat(64)}`,
   };
+  const relationship = (document: unknown) => check(compiler, "relationship.schema.json", document);
 
-  test("accepts the cross-registry fork and the same-registry copy", () => {
-    expect(both(envelope(FORK))).toEqual([]);
-    expect(both(envelope(COPY))).toEqual([]);
-  });
-
-  test("keeps a release without derived_from valid, its lineage unknown", () => {
-    const upstream = envelope(UPSTREAM);
-    expect(upstream.relationships).not.toContainEqual(
-      expect.objectContaining({ rel_type: "derived_from" }),
-    );
-    expect(both(upstream)).toEqual([]);
-    const { relationships: _dropped, ...copy } = envelope(COPY);
+  test("accepts a fork, a copy, and a release whose lineage is unknown", () => {
+    expect(both(envelope("fork-registry/artifacts/platform/skill/pr-review/1.0.0"))).toEqual([]);
+    const copy = envelope("fork-registry/artifacts/platform/skill/pr-review-security/1.0.0");
     expect(both(copy)).toEqual([]);
+    const { relationships: _dropped, ...unknown } = copy;
+    expect(both(unknown)).toEqual([]);
+    expect(both(envelope("acme-registry/artifacts/engineering/skill/pr-review/1.2.0"))).toEqual([]);
   });
 
-  test("names another root only with the source's content digest", () => {
+  test("pins another root only on derived_from, and only by its content digest", () => {
     const { digest: _digest, ...undigested } = edge;
-    expect(check(compiler, "relationship.schema.json", edge)).toEqual([]);
-    expect(check(compiler, "relationship.schema.json", undigested)).toContain(
-      "/ must have required property 'digest'",
-    );
-    expect(
-      check(compiler, "relationship.schema.json", { ...edge, digest: "sha256:ABC" }),
-    ).toContain('/digest must match pattern "^sha256:[a-f0-9]{64}$"');
-    expect(
-      check(compiler, "relationship.schema.json", {
-        ...edge,
-        registry_url: "https://registry.acme.example/",
-      }),
-    ).toContain('/registry_url must match pattern "^https://[^\\s]*[^/\\s]$"');
-  });
-
-  test("pins a digest on no edge but derived_from", () => {
     const { registry_url: _url, ...pinned } = edge;
-    expect(check(compiler, "relationship.schema.json", pinned)).toEqual([]);
-    expect(
-      check(compiler, "relationship.schema.json", {
-        rel_type: "depends_on",
-        to: "engineering/skill/pr-review@1.2.0",
-        digest: edge.digest,
-      }),
-    ).toContain("/digest boolean schema is false");
-  });
-
-  test("names another root on no edge but derived_from", () => {
-    expect(
-      check(compiler, "relationship.schema.json", { ...edge, rel_type: "depends_on" }),
-    ).toContain("/rel_type must be equal to constant");
+    expect(relationship(edge)).toEqual([]);
+    expect(relationship(pinned)).toEqual([]);
+    expect(relationship(undigested)).toContain("/ must have required property 'digest'");
+    expect(relationship({ ...edge, digest: "sha256:ABC" })).toContain(
+      '/digest must match pattern "^sha256:[a-f0-9]{64}$"',
+    );
+    expect(relationship({ ...edge, registry_url: "https://registry.acme.example/" })).toContain(
+      '/registry_url must match pattern "^https://[^\\s]*[^/\\s]$"',
+    );
+    expect(relationship({ ...pinned, rel_type: "depends_on" })).toContain(
+      "/digest boolean schema is false",
+    );
+    expect(relationship({ ...edge, rel_type: "depends_on" })).toContain(
+      "/rel_type must be equal to constant",
+    );
   });
 });

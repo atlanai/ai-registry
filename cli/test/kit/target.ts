@@ -1,22 +1,10 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { ArtifactKind } from "#adapter/kinds.ts";
 import { KIND_SPECS } from "#core/kinds.ts";
-import type { Targets } from "#core/target/contract.ts";
 import { BUILTIN_TARGETS } from "#targets/index.ts";
 
 /** Which targets a machine has varies, so every root the CLI may write is searched. */
-export const TARGET_ROOTS: readonly string[] = BUILTIN_TARGETS.map(
-  (target) => target.roots.project,
-);
-
-/** The table with one target given no place for a kind, as a target without that kind is. */
-export function withoutKind(targetTable: Targets, name: string, kind: ArtifactKind): Targets {
-  const target = targetTable[name];
-  if (target === undefined) return targetTable;
-  const { [kind]: _dropped, ...kinds } = target.kinds;
-  return { ...targetTable, [name]: { ...target, kinds } };
-}
+const TARGET_ROOTS: readonly string[] = BUILTIN_TARGETS.map((target) => target.roots.project);
 
 /** Inside the plugin its namespace becomes, or directly when the target has no plugins. */
 export function projected(root: string, name: string): string {

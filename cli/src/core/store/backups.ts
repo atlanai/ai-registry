@@ -74,7 +74,7 @@ export async function listBackups(roots: Pick<Roots, "artifacts">): Promise<Back
 const STAMP = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z(?:-(\d+))?$/;
 
 /** The time `backupStamp` wrote, in milliseconds since 1970. */
-export function stampTime(stamp: string): number | undefined {
+function stampTime(stamp: string): number | undefined {
   const parts = STAMP.exec(stamp)?.slice(1, 7).map(Number);
   if (parts === undefined) return undefined;
   const [year = 0, month = 1, day = 1, hour = 0, minute = 0, second = 0] = parts;

@@ -35,7 +35,7 @@ function windowsResources(version: Version): string[] {
 }
 
 /** `--bytecode` and `--minify` are absent on purpose; compile.test.ts says why. */
-export function compileArgs(options: CompileOptions, executable?: string): string[] {
+function compileArgs(options: CompileOptions, executable?: string): string[] {
   const version = parseVersion(options.version);
   if (version === undefined || formatVersion(version) !== options.version) {
     throw new Error(`compile version must be exact SemVer (got ${options.version})`);

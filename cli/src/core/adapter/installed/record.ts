@@ -20,7 +20,7 @@ export interface AdapterInstallRecord {
   readonly dispatch: Dispatch;
 }
 
-export function installRecordPath(modulePath: string): string {
+function installRecordPath(modulePath: string): string {
   return join(dirname(modulePath), INSTALL_RECORD_NAME);
 }
 
@@ -75,7 +75,7 @@ export async function assertInstallRecord(modulePath: string, id: string): Promi
   }
 }
 
-export function parseInstallRecord(raw: string): AdapterInstallRecord | undefined {
+function parseInstallRecord(raw: string): AdapterInstallRecord | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);

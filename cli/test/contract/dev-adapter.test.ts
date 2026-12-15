@@ -60,24 +60,24 @@ describe("the development adapter", () => {
     expect(archived).toEqual([expect.stringMatching(/^lint-\d+$/)]);
   });
 
-  test("refuses a namespace that leaves the remote", async ({ tmp }) => {
+  // Each would write outside the remote, so nothing it held changes.
+  test.for([
+    { why: "a namespace that leaves the remote", namespace: "../escaped", path: "SKILL.md" },
+    { why: "a file path that leaves the artifact", namespace: "personal", path: "a/../../x" },
+    { why: "a link out of the remote", namespace: "personal", path: "SKILL.md", link: true },
+  ])("refuses to publish through $why", async ({ namespace, path, link }, { tmp }) => {
     const remote = join(tmp, "remote");
-    const handle = await connect(remote, "../escaped");
+    const outside = join(tmp, "outside");
+    await mkdir(outside, { recursive: true });
+    await mkdir(remote, { recursive: true });
+    // A junction on Windows, which needs no privilege to make and reads as a link.
+    if (link) await symlink(outside, join(remote, "personal"), "junction");
+    const handle = await connect(remote, namespace);
+    const bad = lint({ files: [{ path, content: BODY, executable: false }] });
 
-    await expect(handle.publish?.([lint()], {})).rejects.toThrow("The dev adapter refuses");
-    expect(existsSync(join(tmp, "escaped"))).toBe(false);
-  });
-
-  test("checks every file before it replaces what an artifact held", async ({ tmp }) => {
-    const remote = join(tmp, "remote");
-    const handle = await connect(remote, "personal");
-    await handle.publish?.([lint()], {});
-
-    const bad = lint({ files: [{ path: "a/../../x", content: BODY, executable: false }] });
     await expect(handle.publish?.([bad], {})).rejects.toThrow("The dev adapter refuses");
-    expect(await readFile(join(remote, "personal", "skill", "lint", "SKILL.md"))).toEqual(
-      Buffer.from(BODY),
-    );
+    expect(await readdir(outside)).toEqual([]);
+    expect(existsSync(join(tmp, "escaped"))).toBe(false);
   });
 
   test("refuses an id that would move a folder from outside the remote", async ({ tmp }) => {
@@ -91,19 +91,5 @@ describe("the development adapter", () => {
       handle.unpublish?.([{ id: "skill_../../../victim", kind: "skill" }]),
     ).rejects.toThrow("The dev adapter refuses");
     expect(await readFile(join(victim, "keep.txt"), "utf8")).toBe("kept\n");
-    expect(existsSync(join(remote, "personal", "_archived"))).toBe(false);
-  });
-
-  test("refuses to write through a link out of the remote", async ({ tmp }) => {
-    const remote = join(tmp, "remote");
-    const outside = join(tmp, "outside");
-    await mkdir(outside, { recursive: true });
-    await mkdir(remote, { recursive: true });
-    // A junction on Windows, which needs no privilege to make and reads as a link.
-    await symlink(outside, join(remote, "personal"), "junction");
-    const handle = await connect(remote, "personal");
-
-    await expect(handle.publish?.([lint()], {})).rejects.toThrow("The dev adapter refuses");
-    expect(await readdir(outside)).toEqual([]);
   });
 });

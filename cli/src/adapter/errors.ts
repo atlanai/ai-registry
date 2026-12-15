@@ -6,7 +6,7 @@ import type { Problem } from "./spec/types.ts";
  * Every failure an adapter can report. `unavailable` is the server's fault (5xx, a timeout, a
  * refused account); `invalid` is a wrong request, or an answer the contract did not promise.
  */
-export const FAILURES = [
+const FAILURES = [
   "unauthorized",
   "forbidden",
   "not_found",

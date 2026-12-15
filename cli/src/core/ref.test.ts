@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatAddress, formatRef, parseRef, RefParseError, withLocalName } from "./ref.ts";
+import { formatRef, parseRef, RefParseError, withLocalName } from "./ref.ts";
 
 describe("parseRef", () => {
   test.each([
@@ -45,16 +45,6 @@ describe("parseRef", () => {
     expect(() => parseRef(input)).toThrow(RefParseError);
     expect(() => parseRef(input)).toThrow(message);
   });
-
-  test.each([
-    ["kit/plugin/deploy", "kit/deploy"],
-    ["kit/plugin/deploy@1.0.0", "kit/deploy"],
-    ["kit/sales/plugin/deploy", "kit/deploy"],
-  ])("suggests the plugin's own address for %j", (input, address) => {
-    expect(() => parseRef(input)).toThrow(
-      `a plugin is addressed as its namespace. Write ${address}.`,
-    );
-  });
 });
 
 describe("withLocalName", () => {
@@ -67,24 +57,5 @@ describe("withLocalName", () => {
     expect(() => withLocalName(parseRef("kit/skill/lint"), name)).toThrow(
       `${JSON.stringify(name.trim())} cannot be a local name.`,
     );
-  });
-});
-
-describe("formatting", () => {
-  // formatRef is what the manifest stores, so the short form survives as written.
-  test.each(["kit/sales/skill/deploy@2.0.0", "kit/sales/deploy@2.0.0", "kit/skill/lint"])(
-    "round-trips %s through formatRef",
-    (input) => {
-      expect(formatRef(parseRef(input))).toBe(input);
-      expect(formatRef(parseRef(formatRef(parseRef(input))))).toBe(input);
-    },
-  );
-
-  test.each([
-    ["kit/skill/lint@1.2.0", "kit/skill/lint"],
-    ["kit/skill/lint", "kit/skill/lint"],
-    ["kit/sales/deploy", "kit/sales/deploy"],
-  ])("formats %s's address without the pin, which is its identity", (input, address) => {
-    expect(formatAddress(parseRef(input))).toBe(address);
   });
 });

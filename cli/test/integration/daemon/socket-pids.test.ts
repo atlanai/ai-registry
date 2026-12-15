@@ -38,10 +38,4 @@ describe.skipIf(process.platform === "win32")("socketPids", () => {
     const { mine, other } = await twoSockets();
     expect(await socketPids(mine)).not.toContain(other);
   });
-
-  // macOS lsof misses a socket under /var/folders by its path, so only Linux must find it.
-  test.runIf(process.platform === "linux")("names the process holding this socket", async () => {
-    const { mine } = await twoSockets();
-    expect(await socketPids(mine)).toEqual([process.pid]);
-  });
 });

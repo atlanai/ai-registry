@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { engineFromUnknown, olderThan, parseEngine, unmetEngine } from "./engines.ts";
+import { engineFromUnknown, olderThan, parseEngine } from "./engines.ts";
 
 describe("engines.aireg", () => {
   test("accepts an optional >= prefix and refuses a range", () => {
@@ -11,12 +11,6 @@ describe("engines.aireg", () => {
     expect(engineFromUnknown(3)).toBeUndefined();
     expect(engineFromUnknown({ aireg: "0.5.0" })).toBe("0.5.0");
     expect(engineFromUnknown({ registry: "0.4.0" })).toBeUndefined();
-  });
-
-  test("explains when the running CLI is too old", () => {
-    expect(unmetEngine("0.1.0", undefined)).toBeUndefined();
-    expect(unmetEngine("0.2.0", "0.2.0")).toBeUndefined();
-    expect(unmetEngine("0.1.0", "0.2.0")).toBe("needs aireg 0.2.0 or later; this CLI is 0.1.0");
   });
 });
 

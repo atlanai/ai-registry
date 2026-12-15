@@ -232,7 +232,7 @@ export async function rollback(env: NodeJS.ProcessEnv = process.env): Promise<st
   return previous;
 }
 
-export function versionsToPrune(versions: readonly string[], keep = 2): string[] {
+function versionsToPrune(versions: readonly string[], keep = 2): string[] {
   return [...versions].sort((a, b) => (gte(a, b) ? -1 : 1)).slice(keep);
 }
 

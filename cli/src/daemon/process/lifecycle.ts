@@ -123,7 +123,7 @@ async function terminate(pid: number): Promise<void> {
 }
 
 /** All a daemon dying on startup leaves; appended so the daemon can trim it in place. */
-export function stderrCapture(): number | "ignore" {
+function stderrCapture(): number | "ignore" {
   try {
     const path = logPath(ensureHome(), DAEMON_STDERR_FILE);
     mkdirSync(dirname(path), { recursive: true });

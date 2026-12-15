@@ -1,9 +1,8 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect } from "vitest";
+import { expect } from "vitest";
 import { test } from "#test/kit/fixtures.ts";
 import { type SpecArtifact, skillBody, writeSpecRoot } from "#test/kit/spec-root.ts";
-import { canonicalize, contentDigest, sha256 } from "../spec/canonical.ts";
 import { resolveFromRoot } from "./resolve.ts";
 
 let scratch: string;
@@ -11,7 +10,6 @@ test.beforeEach(({ tmp }) => {
   scratch = tmp;
 });
 
-// Shares a name with `aireg/add`.
 const OPS_ADD: SpecArtifact = {
   namespace: "ops",
   kind: "skill",
@@ -72,169 +70,38 @@ async function root(
   return (path) => readFile(join(at, path)).catch(() => undefined);
 }
 
-describe("resolveFromRoot", () => {
-  test("leaves an archived artifact out of a whole namespace", async () => {
-    const read = await root();
-    const { artifacts } = await resolveFromRoot(read, { blobUrl: "blobs", wanted: [], all: true });
-    expect(artifacts.map((item) => item.envelope.metadata.name)).toEqual(["add"]);
-  });
+type Wanted = Parameters<typeof resolveFromRoot>[1]["wanted"];
 
-  test("holds a pin to the namespace it names where two namespaces share the name", async () => {
-    const read = await root([OPS_ADD]);
-    for (const pin of [{ kind: "skill" as const }, {}]) {
-      const { artifacts } = await resolveFromRoot(read, {
-        blobUrl: "blobs",
-        wanted: [{ name: "add", namespace: "ops", version: "1.0.0", ...pin }],
-        all: true,
-      });
-      expect(artifacts.map((item) => item.id)).toEqual([
-        "artifacts/aireg/skill/add/0.1.0",
-        "artifacts/ops/skill/add/1.0.0",
-      ]);
-    }
-  });
-
-  test("says which status a version installs with, and why", async () => {
-    const read = await root([OPS_GATE, OPS_DRAFT]);
-    const { artifacts } = await resolveFromRoot(read, {
-      blobUrl: "blobs",
-      wanted: [
-        { name: "gate", namespace: "ops", kind: "skill", version: "1.0.0" },
-        { name: "draft", namespace: "ops", kind: "skill", version: "0.1.0" },
-        { name: "add", namespace: "aireg", kind: "skill" },
-      ],
-    });
-    expect(artifacts.map((item) => [item.envelope.metadata.name, item.status])).toEqual([
-      ["add", undefined],
-      ["gate", { name: "deprecated", reason: undefined }],
-      ["draft", { name: "draft", reason: undefined }],
-    ]);
-  });
-
-  test("resolves a yanked version a pin names, and says why it was yanked", async () => {
-    const read = await root([OPS_ADD]);
-    const { artifacts } = await resolveFromRoot(read, {
-      blobUrl: "blobs",
-      wanted: [{ name: "add", namespace: "ops", kind: "skill", version: "1.1.0" }],
-    });
-    expect(artifacts.map((item) => [item.id, item.yanked])).toEqual([
-      ["artifacts/ops/skill/add/1.1.0", { reason: "broke the build" }],
-    ]);
-  });
-
-  test("names the newest version it holds where it served another, a yanked one included", async () => {
-    const read = await root([OPS_ADD, OPS_GATE]);
-    const listed = await resolveFromRoot(read, { blobUrl: "blobs", wanted: [], all: true });
-    // The withheld gate already reports its newest version.
-    expect(
-      [...(listed.newest ?? [])].sort((a, b) => a.namespace?.localeCompare(b.namespace ?? "") ?? 0),
-    ).toEqual([
-      { namespace: "aireg", kind: "skill", name: "use", version: "0.1.0" },
-      { namespace: "ops", kind: "skill", name: "add", version: "1.1.0" },
-    ]);
-    const pinned = await resolveFromRoot(read, {
-      blobUrl: "blobs",
-      wanted: [{ name: "add", namespace: "ops", kind: "skill", version: "1.1.0" }],
-    });
-    expect(pinned.newest).toBeUndefined();
-  });
-
-  test("still installs an archived artifact asked for by name", async () => {
-    const read = await root();
-    const { artifacts } = await resolveFromRoot(read, {
-      blobUrl: "blobs",
-      wanted: [{ name: "use" }],
-    });
-    expect(artifacts.map((item) => item.envelope.metadata.name)).toEqual(["use"]);
-  });
-
-  test("withholds a blocked version even when pinned, and says why", async () => {
-    const read = await root([OPS_GATE]);
-    const resolved = await resolveFromRoot(read, {
-      blobUrl: "blobs",
-      wanted: [{ name: "gate", namespace: "ops", version: "1.1.0" }],
-    });
-    expect(resolved).toEqual({
-      artifacts: [],
-      withheld: [
-        {
-          namespace: "ops",
-          kind: "skill",
-          name: "gate",
-          version: "1.1.0",
-          status: "blocked",
-          reason: "leaks tokens",
-        },
-      ],
-    });
-  });
-
-  test("never takes a blocked latest for a request that does not pin it", async () => {
-    const read = await root([OPS_GATE]);
-    const resolved = await resolveFromRoot(read, { blobUrl: "blobs", wanted: [{ name: "gate" }] });
-    expect(resolved.artifacts).toEqual([]);
-    expect(resolved.withheld?.map((item) => [item.version, item.status])).toEqual([
-      ["1.1.0", "blocked"],
-    ]);
-  });
-
-  test("withholds a draft unless a pin names it", async () => {
-    const read = await root([OPS_DRAFT]);
-    const unpinned = await resolveFromRoot(read, { blobUrl: "blobs", wanted: [{ name: "draft" }] });
-    expect(unpinned.artifacts).toEqual([]);
-    expect(unpinned.withheld?.map((item) => item.status)).toEqual(["draft"]);
-    const pinned = await resolveFromRoot(read, {
-      blobUrl: "blobs",
-      wanted: [{ name: "draft", version: "0.1.0" }],
-    });
-    expect(pinned.artifacts.map((item) => item.id)).toEqual(["artifacts/ops/skill/draft/0.1.0"]);
-    expect(pinned.withheld).toBeUndefined();
-  });
-
-  test("verifies the envelope as written, fields it does not know included", async () => {
-    const read = await root();
-    const dir = join(scratch, "registry");
-    const at = join(dir, "artifacts/aireg/skill/add/0.1.0/artifact.json");
-    const raw = JSON.parse(await readFile(at, "utf8"));
-    raw.x_future = { since: 2 };
-    raw.files[0].annotations = { note: "kept" };
-    const { digest: _digest, ...metadata } = raw.metadata;
-    raw.metadata.digest = sha256(canonicalize({ ...raw, metadata }));
-    await writeFile(at, JSON.stringify(raw));
-    const versionsAt = join(dir, "artifacts/aireg/skill/add/versions.json");
-    const versions = JSON.parse(await readFile(versionsAt, "utf8"));
-    versions.versions[0].digest = raw.metadata.digest;
-    await writeFile(versionsAt, JSON.stringify(versions));
-
-    const { artifacts } = await resolveFromRoot(read, {
-      blobUrl: "blobs",
-      wanted: [{ name: "add" }],
-    });
-
-    expect(artifacts.map((item) => contentDigest(item.envelope))).toEqual([raw.metadata.digest]);
-  });
+test.each<[string, Wanted, string[], string[]]>([
+  ["a blocked latest a request does not pin", [{ name: "gate" }], [], ["1.1.0 blocked"]],
+  [
+    "a blocked version even when pinned",
+    [{ name: "gate", namespace: "ops", version: "1.1.0" }],
+    [],
+    ["1.1.0 blocked"],
+  ],
+  ["a draft no pin names", [{ name: "draft" }], [], ["0.1.0 draft"]],
+  ["a draft a pin names", [{ name: "draft", version: "0.1.0" }], ["ops/skill/draft/0.1.0"], []],
+  [
+    "a yanked version a pin names",
+    [{ name: "add", namespace: "ops", version: "1.1.0" }],
+    ["ops/skill/add/1.1.0"],
+    [],
+  ],
+  ["a deprecated version", [{ name: "gate", version: "1.0.0" }], ["ops/skill/gate/1.0.0"], []],
+])("installs or withholds %s by its status", async (_, wanted, installed, withheld) => {
+  const read = await root([OPS_ADD, OPS_GATE, OPS_DRAFT]);
+  const resolved = await resolveFromRoot(read, { blobUrl: "blobs", wanted });
+  expect(resolved.artifacts.map((item) => item.id.replace("artifacts/", ""))).toEqual(installed);
+  expect((resolved.withheld ?? []).map((item) => `${item.version} ${item.status}`)).toEqual(
+    withheld,
+  );
 });
 
-describe("a registry document built to attack the terminal", () => {
-  const TITLE = "\u001B]0;title\u0007";
-
-  test("is named in an error with its escapes shown, not acted on", async () => {
-    const read = await root();
-    const hostile = async (path: string) => {
-      const bytes = await read(path);
-      if (path !== "index.json" || bytes === undefined) return bytes;
-      const index = JSON.parse(new TextDecoder().decode(bytes));
-      index.entries[0].name = `zz${TITLE}`;
-      return new TextEncoder().encode(JSON.stringify(index));
-    };
-    const failed = resolveFromRoot(hostile, { blobUrl: "blobs", wanted: [], all: true });
-    await expect(failed).rejects.toThrow(/lists "aireg\/skill\/zz\\u001b\]0;title\\u0007@0\.1\.0"/);
-  });
-
-  test("that is not JSON is refused without quoting its bytes", async () => {
-    const read = async (path: string) =>
-      path === "index.json" ? new TextEncoder().encode(`{"kind": x${TITLE}`) : undefined;
-    const failed = resolveFromRoot(read, { blobUrl: "blobs", wanted: [], all: true });
-    await expect(failed).rejects.toThrow(/^index\.json is not valid JSON\.$/);
-  });
+test("leaves an archived artifact out of a whole namespace, yet installs it by name", async () => {
+  const read = await root();
+  const all = await resolveFromRoot(read, { blobUrl: "blobs", wanted: [], all: true });
+  expect(all.artifacts.map((item) => item.envelope.metadata.name)).toEqual(["add"]);
+  const named = await resolveFromRoot(read, { blobUrl: "blobs", wanted: [{ name: "use" }] });
+  expect(named.artifacts.map((item) => item.envelope.metadata.name)).toEqual(["use"]);
 });

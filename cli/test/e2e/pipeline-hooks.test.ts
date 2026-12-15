@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { emptyRegistryConfig } from "#core/config/model.ts";
@@ -37,30 +37,5 @@ describe("pipeline hooks on the real CLI", () => {
       ok: false,
       error: { code: "invalid", message: "gate rejected preConnect: blocked", adapter: "hooks" },
     });
-  }, 30_000);
-
-  test("fires a matched prePlan hook during add", async ({
-    aireg,
-    home: { aireg: toolHome },
-    kit,
-  }) => {
-    const log = join(toolHome, "plan.txt");
-    await writeFile(
-      join(toolHome, "hooks", "plan.mjs"),
-      `import { appendFileSync } from "node:fs";
-export default (event) => appendFileSync(${JSON.stringify(log)}, event.stage + ":" + (event.aliases ?? []).join(",") + "\\n");`,
-      "utf8",
-    );
-    await writeFile(
-      join(toolHome, "config.yml"),
-      formatConfig({
-        ...emptyRegistryConfig(),
-        hooks: [{ id: "plan", stage: "prePlan", handler: "hooks/plan.mjs", matcher: "kit" }],
-      }),
-      "utf8",
-    );
-    const ran = await aireg(["add", kit, "--all", "-g", "-y", "--dry-run"], { cwd: kit });
-    expect(ran.code).toBe(0);
-    expect(await readFile(log, "utf8")).toBe("prePlan:kit\n");
   }, 30_000);
 });

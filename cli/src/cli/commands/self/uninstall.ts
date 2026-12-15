@@ -29,7 +29,7 @@ interface Found extends Footprint {
   autostart: boolean;
 }
 
-export async function survey(env: NodeJS.ProcessEnv = process.env): Promise<Found> {
+async function survey(env: NodeJS.ProcessEnv = process.env): Promise<Found> {
   return {
     daemon: (await probeDaemon(VERSION)).status !== "down",
     autostart: (await autostartState())?.registered === true,
@@ -38,7 +38,7 @@ export async function survey(env: NodeJS.ProcessEnv = process.env): Promise<Foun
 }
 
 /** Turning autostart off stops a managed daemon; one started by hand is stopped after. */
-export async function stopEverything(): Promise<{ autostart: boolean }> {
+async function stopEverything(): Promise<{ autostart: boolean }> {
   const change = await disableAutostart();
   await stopDaemon();
   return { autostart: change?.changed === true };

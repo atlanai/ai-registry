@@ -85,7 +85,7 @@ export async function installRelease(
   await pruneOld(env);
 }
 
-export function installTimeoutMs(sizeBytes: number | undefined): number {
+function installTimeoutMs(sizeBytes: number | undefined): number {
   const bytes = sizeBytes ?? ASSUMED_DOWNLOAD_BYTES;
   return Math.max(MIN_INSTALL_TIMEOUT_MS, Math.ceil(bytes / SLOW_LINK_BYTES_PER_MS));
 }

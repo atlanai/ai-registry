@@ -76,7 +76,7 @@ export function credentialsPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(toolHome(env), "credentials.json");
 }
 
-export function adaptersDir(env: NodeJS.ProcessEnv = process.env): string {
+function adaptersDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(toolHome(env), "adapters");
 }
 

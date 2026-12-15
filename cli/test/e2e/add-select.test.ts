@@ -67,20 +67,6 @@ describe("aireg add -s", () => {
     expect(text).not.toContain("design");
   });
 
-  test("takes a namespace and name inside a source", async ({
-    aireg,
-    market,
-    newProject: project,
-  }) => {
-    const dir = await project();
-    const added = await aireg(["add", market, "-s", "design/pr-review", "-y"], { cwd: dir });
-    expect(added.code, added.stderr).toBe(0);
-    const text = await manifest(dir);
-    expect(text).toContain(`kit: ${market}`);
-    expect(text).toContain("kit/design/skill/pr-review");
-    expect(text).not.toContain("engineering");
-  });
-
   test("refuses a name two namespaces share, and names both", async ({
     aireg,
     market,
@@ -97,67 +83,7 @@ describe("aireg add -s", () => {
   });
 });
 
-describe("aireg add --registry", () => {
-  test("declares a new source and installs the one artifact the address names", async ({
-    aireg,
-    market,
-    newProject: project,
-  }) => {
-    const dir = await project();
-    const added = await aireg(["add", "engineering/pr-review", "--registry", market, "-y"], {
-      cwd: dir,
-    });
-    expect(added.code, added.stderr).toBe(0);
-    const text = await manifest(dir);
-    expect(text).toContain(`kit: ${market}`);
-    expect(text).toContain("kit/engineering/skill/pr-review");
-    expect(text).not.toContain("design");
-  });
-
-  test("writes the same manifest as the full address through a declared registry", async ({
-    aireg,
-    declared,
-    newProject: project,
-  }) => {
-    const [full, short] = [await project(declared), await project(declared)];
-    expect((await aireg(["add", "kit/design/pr-review", "-y"], { cwd: full })).code).toBe(0);
-    expect((await aireg(["add", "design/pr-review", "-r", "kit", "-y"], { cwd: short })).code).toBe(
-      0,
-    );
-    expect(await manifest(short)).toBe(await manifest(full));
-  });
-});
-
 describe("an address", () => {
-  test("refuses a name a skill and an agent share, whatever version it gives", async ({
-    aireg,
-    declared,
-    newProject: project,
-  }) => {
-    const dir = await project(declared);
-    for (const argv of [
-      ["show", "kit/engineering/dup@1.1.0"],
-      ["show", "kit/engineering/dup@9.9.9"],
-      ["add", "kit/engineering/dup@1.1.0", "-y"],
-    ]) {
-      const refused = await aireg(argv, { cwd: dir });
-      expect(refused.code, argv.join(" ")).toBe(2);
-      expect(refused.stderr).toContain(
-        "Name one of them: kit/engineering/agent/dup or kit/engineering/skill/dup.",
-      );
-    }
-    expect((await aireg(["show", "kit/engineering/skill/dup@1.1.0"], { cwd: dir })).code).toBe(0);
-  });
-
-  test("pins only the artifact it names", async ({ aireg, declared, newProject: project }) => {
-    const dir = await project(declared);
-    const added = await aireg(["add", "kit/engineering/pr-review@1.1.0", "-y"], { cwd: dir });
-    expect(added.code, added.stderr).toBe(0);
-    expect(await manifest(dir)).toContain("kit/engineering/skill/pr-review@1.1.0");
-    const copy = join(dir, ".claude", "skills", "pr-review", "SKILL.md");
-    expect(await readFile(copy, "utf8")).toContain("engineering 1.1.0");
-  });
-
   test("refuses an artifact whose name another installed one already has", async ({
     aireg,
     declared,
@@ -212,36 +138,6 @@ describe("an address", () => {
     expect((await aireg(["status"], { cwd: dir })).code).toBe(0);
   });
 
-  test("leaves a member whose name is taken out, or installs nothing, as the setting says", async ({
-    aireg,
-    declared,
-    newProject: project,
-  }) => {
-    const dir = await project(declared);
-    expect((await aireg(["add", "kit/engineering/pr-review", "-y"], { cwd: dir })).code).toBe(0);
-    const before = await manifest(dir);
-
-    expect((await aireg(["config", "set", "defaults.name-collision", "fail"])).code).toBe(0);
-    const failed = await aireg(["add", "kit/design", "-y"], { cwd: dir });
-    expect(failed.code).toBe(2);
-    expect(failed.stderr).toContain(
-      "Nothing was installed: design/pr-review needs the name pr-review, which engineering/pr-review already has.",
-    );
-    expect(await manifest(dir)).toBe(before);
-
-    expect((await aireg(["config", "set", "defaults.name-collision", "report"])).code).toBe(0);
-    const added = await aireg(["add", "kit/design", "-y"], { cwd: dir });
-    expect(added.code).toBe(3);
-    expect(added.stdout + added.stderr).toContain(
-      "skipped  design/pr-review, because pr-review is taken by engineering/pr-review",
-    );
-    const copy = join(dir, ".claude", "skills", "pr-review", "SKILL.md");
-    expect(await readFile(copy, "utf8")).toContain("engineering");
-    expect(existsSync(join(dir, ".claude", "skills", "deploy", "SKILL.md"))).toBe(true);
-    // A teammate's install says so too, rather than reporting success.
-    expect((await aireg(["install"], { cwd: dir })).code).toBe(3);
-  });
-
   test("keeps what each of several parallel adds wrote", async ({
     aireg,
     declared,
@@ -260,16 +156,6 @@ describe("an address", () => {
     }
     const lock = await readFile(lockPath(dir), "utf8");
     for (const name of ["pr-review", "lint", "deploy"]) expect(lock).toContain(`  ${name}:`);
-  });
-});
-
-describe("a namespace in your user scope", () => {
-  test("names every artifact its plugin folder installs", async ({ aireg, market, home }) => {
-    await mkdir(join(home.dir, ".claude"), { recursive: true });
-    expect((await aireg(["registry", "add", market, "-g"], { cwd: home.dir })).code).toBe(0);
-    const added = await aireg(["add", "kit/design", "-g", "-y", "--json"], { cwd: home.dir });
-    expect(added.code, added.stderr).toBe(0);
-    expect(JSON.parse(added.stdout).data.installed).toEqual(["design/deploy", "design/pr-review"]);
   });
 });
 

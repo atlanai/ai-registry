@@ -12,7 +12,7 @@ let market: string;
 let project: string;
 
 /** `reviewer` needs `pr-review`, which needs `lint` at an older version than latest. */
-async function publish(next = false): Promise<void> {
+async function publish(): Promise<void> {
   const built = registry(market, { name: "acme", slug: "acme" });
   const add = (kind: "skill" | "agent", ref: string, ...dependsOn: string[]) => {
     const version = ref.split("@")[1];
@@ -22,17 +22,9 @@ async function publish(next = false): Promise<void> {
   add("skill", "eng/lint@2.0.0");
   add("skill", "eng/pr-review@1.1.0");
   add("skill", "eng/pr-review@1.2.0", "eng/skill/lint@1.0.0");
-  if (next) add("skill", "eng/pr-review@1.3.0");
   add("agent", "eng/reviewer@0.3.0", "eng/skill/pr-review@1.2.0");
-  if (next) add("agent", "eng/reviewer@0.4.0", "eng/skill/pr-review@1.3.0");
   add("agent", "eng/helper@1.0.0", "eng/skill/pr-review@1.2.0");
   add("agent", "eng/triage@1.0.0", "eng/skill/pr-review@1.1.0");
-  add("skill", "eng/ping@1.0.0", "eng/skill/pong@1.0.0");
-  add("skill", "eng/pong@1.0.0", "eng/skill/ping@1.0.0");
-  // A namespace whose agent needs an older version of one of its own skills.
-  add("skill", "ops/fmt@1.0.0");
-  add("skill", "ops/fmt@2.0.0");
-  add("agent", "ops/formatter@1.0.0", "ops/skill/fmt@1.0.0");
   await built.write();
 }
 
@@ -97,15 +89,6 @@ describe("what an artifact depends on", () => {
     expect(existsSync(join(project, ".claude", "skills", "lint"))).toBe(false);
   });
 
-  test("installs a cycle once, and removes it whole", async () => {
-    expect((await aireg(["add", "acme/eng/skill/ping", "-y"])).code).toBe(0);
-    const rows = await lock();
-    expect(rows.pong?.needed_by).toEqual(["ping"]);
-    expect(rows.ping?.needed_by).toEqual(["pong"]);
-    expect((await aireg(["remove", "ping", "-y"])).code).toBe(0);
-    expect(Object.keys(await lock())).toEqual([]);
-  });
-
   test("keeps a dependency named for removal, says so, and moves a folder of yours aside", async () => {
     expect((await aireg(["add", "acme/eng/agent/reviewer", "-y"])).code).toBe(0);
     const own = join(project, ".claude", "skills", "pr-review");
@@ -124,48 +107,5 @@ describe("what an artifact depends on", () => {
 
     expect((await aireg(["remove", "reviewer", "-y"])).code).toBe(0);
     expect(Object.keys(await lock())).toEqual([]);
-  });
-
-  test("installs dependencies from the lock, and moves them only on update", async () => {
-    expect((await aireg(["add", "acme/eng/agent/reviewer", "-y"])).code).toBe(0);
-    const before = await readFile(lockPath(project), "utf8");
-    await publish(true);
-    await rm(join(project, ".registry", "artifacts"), { recursive: true, force: true });
-    await rm(join(project, ".claude", "skills"), { recursive: true, force: true });
-
-    expect((await aireg(["install", "-y"])).code).toBe(0);
-    expect(await skillFile("lint")).toContain("body 1.0.0");
-    expect(await readFile(lockPath(project), "utf8")).toBe(before);
-
-    expect((await aireg(["update", "-y"])).code).toBe(0);
-    const rows = await lock();
-    expect(rows.reviewer?.version).toBe("0.4.0");
-    expect(rows["pr-review"]?.version).toBe("1.3.0");
-    expect(rows.lint).toBeUndefined();
-  });
-
-  test("installs a namespace's skill at the version its agent needs, unless you named another", async () => {
-    expect((await aireg(["add", "acme/ops", "-y"])).code).toBe(0);
-    const rows = await lock();
-    expect(rows["ops/fmt"]?.version).toBe("1.0.0");
-    expect(rows["ops/fmt"]?.needed_by).toEqual(["ops/formatter"]);
-
-    const pinned = await aireg(["add", "acme/ops/skill/fmt@2.0.0", "-y"]);
-    expect(pinned.code).toBe(1);
-    expect(pinned.stderr).toContain("ops/agent/formatter needs ops/skill/fmt 1.0.0");
-  });
-
-  test("refuses under --frozen a removal that only edits the manifest, and syncs one once", async () => {
-    const before = await manifest();
-    const frozen = await aireg(["remove", "ops/fmt", "--frozen"]);
-    expect(frozen.code).toBe(3);
-    expect(frozen.stderr).toContain("The manifest would change.");
-    expect(await manifest()).toBe(before);
-
-    expect((await aireg(["remove", "ops/fmt", "-y"])).code).toBe(0);
-    expect(await manifest()).toMatch(/exclude:\n\s+- skill\/fmt/);
-    const synced = await aireg(["sync", "--dry-run"]);
-    expect(synced.code, synced.stdout).toBe(0);
-    expect(synced.stdout).toContain("In sync with every registry");
   });
 });

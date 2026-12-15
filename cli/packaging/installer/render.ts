@@ -34,7 +34,7 @@ const DIGEST_KEY = {
  * Fails on a name with no value or a value with no name; the second catches a renamed
  * placeholder, which ships a script that can never match.
  */
-export function renderTemplate(source: string, values: Readonly<Record<string, string>>): string {
+function renderTemplate(source: string, values: Readonly<Record<string, string>>): string {
   const unused = new Set(Object.keys(values));
   const rendered = source.replace(PLACEHOLDER, (_match: string, key: string): string => {
     const value = values[key];

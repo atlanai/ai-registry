@@ -92,7 +92,7 @@ async function ownDescription(row: ArtifactRow): Promise<string> {
 }
 
 /** The core's join, with paths under `~` and targets by the names a person reads. */
-export function joined(catalogs: readonly Catalog[], rows: readonly Installed[]): KeptArtifact[] {
+function joined(catalogs: readonly Catalog[], rows: readonly Installed[]): KeptArtifact[] {
   return joinCatalogs(catalogs, rows, underHome)
     .map(artifactOf)
     .sort((a, b) => a.name.localeCompare(b.name) || a.registry.localeCompare(b.registry));

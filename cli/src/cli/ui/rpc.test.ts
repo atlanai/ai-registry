@@ -38,22 +38,16 @@ describe("a call the page makes", () => {
     });
   });
 
-  test("takes only the parameters its method names", async () => {
+  test("refuses parameters that would steer the child or leak a credential", async () => {
     const { served: s, operations } = served();
-    expect(await dispatch(call("run.cancel", { runId: "r", extra: 1 }), s)).toMatchObject({
-      error: { code: -32602 },
-    });
-    expect(await dispatch(call("install.apply", { planId: "p", trust: "x" }), s)).toMatchObject({
-      error: { code: -32602 },
-    });
-    expect(await dispatch(call("install.apply", { planId: "p\n", trust: [] }), s)).toMatchObject({
-      error: { code: -32602 },
-    });
+    for (const [method, params] of [
+      ["run.cancel", { runId: "r", extra: 1 }],
+      ["install.apply", { planId: "p", trust: "x" }],
+      ["install.apply", { planId: "p\n", trust: [] }],
+    ] as const) {
+      expect(await dispatch(call(method, params), s)).toMatchObject({ error: { code: -32602 } });
+    }
     expect(operations.apply).not.toHaveBeenCalled();
-  });
-
-  test("keeps names and sources from steering the child", async () => {
-    const { served: s, operations } = served();
     for (const params of [
       { source: "--force" },
       { source: "acme", select: ["--all"] },

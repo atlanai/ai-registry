@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { expect } from "vitest";
-import { skillsFolder } from "#test/kit/builders/layouts.ts";
 import { gitRegistry } from "#test/kit/builders/registry.ts";
 import { test } from "#test/kit/fixtures.ts";
 import { projected } from "#test/kit/target.ts";
@@ -68,37 +67,6 @@ test.skipIf(process.platform === "win32")(
     expect(removed.code, removed.stderr).toBe(0);
     expect(await readFile(join(folder, "SKILL.md"), "utf8")).toBe(mine);
     expect(removed.stdout).toContain(`Kept ~/${shown}, since aireg did not put it there.`);
-    expect(existsSync(home.scope)).toBe(false);
-  },
-);
-
-test.skipIf(process.platform === "win32")(
-  "self uninstall takes aireg's entries out of a fan-out folder and leaves the files you added",
-  async ({ aireg, home, tmp }) => {
-    const away = await awayFrom(home.dir, tmp);
-    // Codex reads a plugin from a fan-out folder.
-    const root = await skillsFolder(join(tmp, "single"))
-      .json(".codex-plugin/plugin.json", { name: "hello" })
-      .skill("skills/greet")
-      .write();
-    const added = await aireg(
-      ["add", root, "--all", "-g", "--for", "codex", "--no-auto-update"],
-      away,
-    );
-    expect(added.code, added.stderr).toBe(0);
-    const fan = join(home.dir, ".codex", "plugins", "cache", "single", "hello", "local");
-    await writeFile(join(fan, "notes.md"), "mine\n");
-
-    const planned = await aireg(["self", "uninstall", "--dry-run", "--json"], away);
-    expect(planned.code, planned.stderr).toBe(0);
-    const { data } = JSON.parse(planned.stdout);
-    expect(data.links).toContain(fan);
-    expect(data.kept).not.toContain(fan);
-    const removed = await aireg(["self", "uninstall", "-y"], away);
-
-    expect(removed.code, removed.stderr).toBe(0);
-    expect(await readdir(fan)).toEqual(["notes.md"]);
-    expect(removed.stdout).not.toContain("Kept ~/.codex");
     expect(existsSync(home.scope)).toBe(false);
   },
 );

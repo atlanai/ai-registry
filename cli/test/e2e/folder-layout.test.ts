@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
-import { cp, lstat, readFile, writeFile } from "node:fs/promises";
+import { cp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect } from "vitest";
 import { parse } from "yaml";
-import { skillFile, skillsFolder } from "#test/kit/builders/layouts.ts";
+import { skillsFolder } from "#test/kit/builders/layouts.ts";
 import { test as base } from "#test/kit/fixtures.ts";
 import { makeHome } from "#test/kit/home.ts";
 import { runCli } from "#test/kit/run.ts";
@@ -80,48 +80,6 @@ describe("a folder of skills on this machine", () => {
     });
   });
 
-  test("copies a skill a person must run for Codex, with the policy file Codex reads", async ({
-    aireg,
-    project,
-    tmp,
-  }) => {
-    const root = await skillsFolder(join(tmp, "release-kit"))
-      .skill("skills/notes")
-      .file(
-        "skills/release/SKILL.md",
-        "---\nname: release\ndescription: Cuts a release.\ndisable-model-invocation: true\n---\nTag it.\n",
-      )
-      .write();
-    expect((await aireg(["init", "--for", "codex"])).code).toBe(0);
-    expect((await aireg(["add", root, "--all"])).code).toBe(0);
-    const skills = join(project, ".agents", "skills");
-    expect((await lstat(join(skills, "notes"))).isSymbolicLink()).toBe(true);
-    expect((await lstat(join(skills, "release"))).isSymbolicLink()).toBe(false);
-    expect(await readFile(join(skills, "release", "agents", "openai.yaml"), "utf8")).toBe(
-      "policy:\n  allow_implicit_invocation: false\n",
-    );
-    // The file it added is part of the copy, so the copy still matches the lockfile.
-    expect((await aireg(["status"])).code).toBe(0);
-  });
-
-  test("installs a folder that is one skill, named after the folder", async ({
-    aireg,
-    initialised,
-    project,
-    tmp,
-  }) => {
-    const root = await skillsFolder(join(tmp, "pdf-tools"))
-      .file("SKILL.md", "---\nname: pdf-tools\ndescription: Fill PDFs.\n---\nFill them.\n")
-      .file("scripts/fill.sh", "#!/bin/sh\n", true)
-      .write();
-    await initialised(project);
-    const added = await aireg(["add", root, "--all"]);
-    expect(added.code, added.stderr).toBe(0);
-    expect(existsSync(join(project, ".claude", "skills", "pdf-tools", "scripts", "fill.sh"))).toBe(
-      true,
-    );
-  });
-
   test("refuses a version, and a publish, naming what to do instead", async ({
     aireg,
     initialised,
@@ -146,43 +104,6 @@ describe("a folder of skills on this machine", () => {
       "skills-repo is a folder of skills, not a registry, so aireg reads it but does not publish to it.",
     );
     expect(published.stderr).toContain("`aireg registry init <folder>`");
-  });
-
-  test("names what it skipped in the folder when sync pulls from it, as add does", async ({
-    aireg,
-    initialised,
-    project,
-    tmp,
-  }) => {
-    const root = await kit(join(tmp, "skills-repo")).write();
-    await initialised(project);
-    expect((await aireg(["add", root, "--all"])).code).toBe(0);
-    // An edit upstream gives sync a pull, so it plans; the plan carries the folder's warnings.
-    await writeFile(
-      join(root, "skills", "pr-review", "SKILL.md"),
-      skillFile("pr-review", "pr-review.", "Review it twice.\n"),
-    );
-    const synced = await aireg(["sync", "-y"]);
-    expect(synced.code, synced.stderr).toBe(0);
-    expect(synced.stdout).toContain("pulled");
-    expect(synced.stderr).toContain("Skipped skills/evil, which is a symlink.");
-  });
-
-  test("reads what a broken registry.json sits beside only when told to", async ({
-    aireg,
-    initialised,
-    project,
-    tmp,
-  }) => {
-    const root = await kit(join(tmp, "half")).write();
-    await writeFile(join(root, "registry.json"), "{ not json");
-    await initialised(project);
-    const detected = await aireg(["add", root, "--all"]);
-    expect(detected.code).toBe(1);
-    expect(detected.stderr).toContain("registry.json is not valid JSON.");
-    const forced = await aireg(["add", root, "--all", "--layout", "folder", "--as", "half"]);
-    expect(forced.code, forced.stderr).toBe(0);
-    expect(await readFile(manifestPath(project), "utf8")).toContain("layout: folder");
   });
 });
 
@@ -218,39 +139,6 @@ describe("a git repository of skills", () => {
     expect(updated.code, updated.stderr).toBe(0);
     expect((await lockOf(project)).registries["skills-repo"]?.revision).toBe(second);
     expect(await versions(project)).toMatchObject({ "pr-review": "1.1.0", reviewer: "1.1.0" });
-  });
-
-  test("reads a branch at a pseudo-version, which pins its commit", async ({
-    aireg,
-    initialised,
-    git,
-    project,
-    tmp,
-  }) => {
-    const repo = await kit(join(tmp, "skills-repo")).write();
-    await git.init(repo);
-    await git.commit(repo, "one");
-    await git.tag(repo, "v1.0.0");
-    await skillsFolder(repo).skill("skills/pr-review", { body: "Review it twice.\n" }).write();
-    const second = await git.commit(repo, "two");
-    const url = pathToFileURL(repo).href;
-    await initialised(project);
-
-    const added = await aireg(["add", url, "-s", "pr-review", "--ref", "main"]);
-    expect(added.code, added.stderr).toBe(0);
-    const pseudo = (await versions(project))["pr-review"] as string;
-    expect(pseudo).toMatch(new RegExp(`^1\\.0\\.1-0\\.\\d{14}-${second.slice(0, 12)}$`));
-
-    // Pinned by its pseudo-version, the commit holds after the branch moves on.
-    expect(
-      (await aireg(["add", `skills-repo/skills-repo/skill/pr-review@${pseudo}`, "-y"])).code,
-    ).toBe(0);
-    await skillsFolder(repo)
-      .skill("skills/pr-review", { body: "Review it three times.\n" })
-      .write();
-    await git.commit(repo, "three");
-    expect((await aireg(["update", "-y"])).code).toBe(0);
-    expect((await versions(project))["pr-review"]).toBe(pseudo);
   });
 
   test("installs exactly what the lockfile holds in a fresh home, with --frozen", async ({

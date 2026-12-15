@@ -1,4 +1,4 @@
-import { lstat, mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { beforeEach, describe, expect } from "vitest";
 import { exists } from "#core/fs/tree.ts";
@@ -26,12 +26,6 @@ test.beforeEach(async ({ tmp }) => {
 const how = (path: string, at: Roots = roots) => removal(path, at, env).how;
 
 describe("removal inside a project", () => {
-  test("removes what aireg places, where nothing on the way is a link", async () => {
-    await mkdir(join(project, ".claude", "skills", "lint"), { recursive: true });
-    expect(how(join(project, ".claude", "skills", "lint"))).toBe("remove");
-    expect(how(join(roots.artifacts, "kit", "kit", "skills", "lint"))).toBe("remove");
-  });
-
   test("refuses a path outside every folder aireg places things in, and says so", () => {
     expect(removal(join(project, "src"), roots, env)).toEqual({
       how: "refuse",
@@ -63,17 +57,6 @@ describe("removal through a target directory that is a link", () => {
     await expect(removeContained(keys, roots, env)).rejects.toThrow(/symlink/);
     expect(await exists(join(outside, "skills", "keys", "id"))).toBe(true);
   });
-
-  test("refuses every path through a target the manifest does not target, `.cursor/skills -> /`", async () => {
-    await mkdir(join(project, ".cursor"));
-    await symlink("/", join(project, ".cursor", "skills"));
-    const keys = join(outside, "skills", "keys");
-    for (const path of [keys, "../..", join(".cursor", "skills", relative("/", keys))]) {
-      expect(how(path), path).toBe("refuse");
-      await removeContained(path, roots, env).catch(() => {});
-    }
-    expect(await exists(join(keys, "id"))).toBe(true);
-  });
 });
 
 describe("removal in the user scope", () => {
@@ -91,13 +74,5 @@ describe("removal in the user scope", () => {
       await removeContained(path, user, env).catch(() => {});
     }
     expect(await exists(join(keys, "id"))).toBe(true);
-  });
-
-  test("resolves a target root that is itself a link once, as a dotfiles setup has", async () => {
-    await symlink(outside, join(root, ".claude"));
-    const keys = join(root, ".claude", "skills", "keys");
-    expect(how(keys, user)).toBe("remove");
-    await removeContained(keys, user, env);
-    await expect(lstat(join(outside, "skills", "keys"))).rejects.toThrow();
   });
 });

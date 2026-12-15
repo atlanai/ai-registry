@@ -6,7 +6,9 @@ import { test } from "#test/kit/fixtures.ts";
 import { openTree, TREE_LIMITS } from "./tree.ts";
 
 describe("openTree", () => {
-  test("walks regular files, skipping links, tooling folders and hidden ones", async ({ tmp }) => {
+  test("walks regular files, skipping tooling folders, and never reads through a link", async ({
+    tmp,
+  }) => {
     const root = await skillsFolder(join(tmp, "src"))
       .file("a/SKILL.md", "a")
       .file("a/run.sh", "#!/bin/sh\n", true)
@@ -30,16 +32,8 @@ describe("openTree", () => {
     expect(await tree.isFile("a/SKILL.md")).toBe(true);
     expect(await tree.isFile("a/outside")).toBe(false);
     await expect(tree.read("a/outside")).rejects.toThrow("a/outside is a symlink.");
-  });
-
-  test("refuses to read through a link", async ({ tmp }) => {
-    const root = await skillsFolder(join(tmp, "src"))
-      .file("real/SKILL.md", "a")
-      .link("alias", "real")
-      .write();
-    const tree = await openTree(root);
-    await expect(tree.read("alias/SKILL.md")).rejects.toThrow(/symlink/);
-    await expect(tree.list("alias")).rejects.toThrow(/symlink/);
+    await expect(tree.list("a/outside")).rejects.toThrow(/symlink/);
+    await expect(openTree(join(root, "a", "outside"))).rejects.toThrow(/symlink/);
   });
 
   test("stops at its file, byte and depth limits", async ({ tmp }) => {
@@ -53,13 +47,5 @@ describe("openTree", () => {
     await expect(bytes.walk("a")).rejects.toThrow("This source holds more than 8 bytes.");
     const depth = await openTree(root, { ...TREE_LIMITS, depth: 1 });
     await expect(depth.walk("a")).rejects.toThrow("a/b/c is nested more than 1 folders deep.");
-  });
-
-  test("refuses a root that is a link", async ({ tmp }) => {
-    const root = await skillsFolder(join(tmp, "src"))
-      .file("real/SKILL.md", "a")
-      .link("alias", "real")
-      .write();
-    await expect(openTree(join(root, "alias"))).rejects.toThrow(/symlink/);
   });
 });

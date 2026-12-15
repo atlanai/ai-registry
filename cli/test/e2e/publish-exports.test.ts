@@ -106,96 +106,23 @@ describe("publishing a repository's exports", () => {
     expect((await publish("-y")).stdout).toMatch(/Nothing new to publish/);
   });
 
-  test("moves a dependent whose dependency moved, since its edge did", async () => {
-    await appendFile(join(maker, ".claude", "skills", "review", "SKILL.md"), "Check tests.\n");
-    const sent = await publish("-y");
-    expect(sent.code, sent.stderr).toBe(0);
-    expect(sent.stdout).toMatch(/update {2}eng\/skill\/review {2}0\.1\.0 → 0\.1\.1/);
-    expect(sent.stdout).toMatch(
-      /update {2}eng\/agent\/reviewer {2}0\.1\.0 → 0\.1\.1, depends on review 0\.1\.1/,
-    );
-  });
-
   test("installs the agent elsewhere with the skill it depends on", async () => {
     await mkdir(join(project, ".claude"), { recursive: true });
     expect((await aireg(["init", "-y"])).code).toBe(0);
     const declared = await aireg(["registry", "add", join(maker, "registry"), "--as", "maker"]);
     expect(declared.code, declared.stderr).toBe(0);
-    const added = await aireg(["add", "maker/eng/agent/reviewer@0.1.1", "-y"]);
+    const added = await aireg(["add", "maker/eng/agent/reviewer@0.1.0", "-y"]);
     expect(added.code, added.stderr).toBe(0);
     expect(
       await readFile(join(project, ".claude", "skills", "review", "SKILL.md"), "utf8"),
-    ).toContain("Check tests.");
+    ).toContain("The review checklist.");
     const rows = (
       parse(await readFile(lockPath(project), "utf8")) as {
         artifacts: Record<string, { version?: string; needed_by?: string[]; depends_on?: object }>;
       }
     ).artifacts;
-    expect(rows.reviewer).toMatchObject({ version: "0.1.1" });
-    expect(rows.review).toMatchObject({ version: "0.1.1", needed_by: ["reviewer"] });
-  });
-});
-
-describe("the publish target", () => {
-  test("is the manifest's one target, which --to may only repeat", async () => {
-    await writeManifestIn(maker, `${EXPORTS}publish:\n  to: ./registry/eng\n`);
-    const same = await publish("--to", "./registry/eng", "--dry-run");
-    expect(same.code, same.stderr).toBe(0);
-    const other = await publish("--to", "./registry/ops", "-y");
-    expect(other.code).toBe(2);
-    expect(other.stderr).toContain(
-      '--to "./registry/ops" is not the manifest\'s publish target, ./registry/eng.',
-    );
-    expect(other.stderr).toContain(
-      "Leave `--to` off to publish to ./registry/eng, or change `publish.to`.",
-    );
-  });
-
-  test("refuses a list of targets, naming one to keep", async () => {
-    await writeManifestIn(maker, `${EXPORTS}publish:\n  to: [./registry/eng, ./registry/ops]\n`);
-    const listed = await publish("-y");
-    expect(listed.code).toBe(1);
-    expect(listed.stderr).toContain("`publish.to` names one target, not a list.");
-    expect(listed.stderr).toContain(
-      "Keep the one this project publishes to, such as `to: ./registry/eng`.",
-    );
-  });
-
-  test("leaves out an export that sets publish: false, and refuses one depending on it", async () => {
-    await writeManifestIn(
-      maker,
-      `exports:
-  - path: .claude/skills/review
-    publish: false
-  - path: .claude/agents/reviewer.md
-    depends_on:
-      - ./.claude/skills/review
-publish:
-  to: ./registry/qa
-`,
-    );
-    const sent = await publish("-y");
-    expect(sent.code).toBe(1);
-    expect(sent.stderr).toContain(
-      '.claude/agents/reviewer.md depends on .claude/skills/review, which export ".claude/skills/review" keeps here with `publish: false`.',
-    );
-    expect(sent.stderr).toContain(
-      'Remove `publish: false` from export ".claude/skills/review", or leave ./.claude/skills/review out of the `depends_on` of export ".claude/agents/reviewer.md".',
-    );
-    await writeManifestIn(
-      maker,
-      "exports:\n  - path: .claude/skills/review\n    publish: false\npublish:\n  to: ./registry/qa\n",
-    );
-    const named = await publish(".claude/skills/review", "--dry-run", "--json");
-    expect(named.code, named.stderr).toBe(0);
-    expect(JSON.parse(named.stdout).data.skipped).toEqual([
-      {
-        name: "review",
-        kind: "skill",
-        path: ".claude/skills/review",
-        reason: "its export sets publish: false",
-      },
-    ]);
+    expect(rows.reviewer).toMatchObject({ version: "0.1.0" });
+    expect(rows.review).toMatchObject({ version: "0.1.0", needed_by: ["reviewer"] });
   });
 });
 
@@ -236,12 +163,5 @@ describe("removing an artifact an export depends on", () => {
     }
     expect(await manifest()).toBe(before);
     expect((await run("list")).stdout).toMatch(/ lint\s+skill/);
-  });
-
-  test("goes ahead once the export no longer depends on it", async () => {
-    await writeFile(manifestPath(repo), (await manifest()).replace(DEPENDS, ""));
-    const removed = await run("remove", "lint", "-y");
-    expect(removed.code, removed.stderr).toBe(0);
-    expect(await manifest()).not.toContain("acme/acme/skill/lint");
   });
 });

@@ -29,8 +29,6 @@ export interface Conformance {
   id: string;
   /** Variables the target reads to find its folders, each pointed into the sandbox's home. */
   env?: (home: string) => Record<string, string>;
-  /** A target file to define it with, for one that is not built in. */
-  file?: unknown;
   /** L2: runs only with AIREG_CONFORMANCE=1 and `argv[0]` on PATH. */
   probes?: Probe[];
 }
@@ -99,12 +97,6 @@ async function sandbox(spec: Conformance): Promise<Sandbox> {
   await mkdir(project, { recursive: true });
   await mkdir(env.XDG_RUNTIME_DIR as string, { recursive: true, mode: 0o700 });
   await mkdir(join(env.AIREG_HOME as string, "targets"), { recursive: true, mode: 0o700 });
-  if (spec.file !== undefined) {
-    await writeFile(
-      join(env.AIREG_HOME as string, "targets", `${spec.id}.json`),
-      JSON.stringify(spec.file),
-    );
-  }
   await registry(join(fixtures, "fx"), { name: "fx", slug: "fx" })
     .skill("ns/lint@1.0.0", { description: "Lints a change.", body: "Run the linter.\n" })
     .agent("ns/reviewer@1.0.0", { files: { "AGENT.md": AGENT } })
@@ -188,7 +180,7 @@ export function conformance(spec: Conformance): void {
     test.afterAll(() => dispose(box));
 
     // A built-in target has a JSON copy, which proves a file can say all it does.
-    test.skipIf(spec.file !== undefined)("its JSON twin resolves to the same target", async () => {
+    test("its JSON twin resolves to the same target", async () => {
       const env = { HOME: box.home, AIREG_HOME: join(box.home, "twin") };
       const builtIn = resolveTargets(env)[spec.id];
       await mkdir(join(env.AIREG_HOME, "targets"), { recursive: true });

@@ -4,13 +4,16 @@ import { readDaemonPid } from "#daemon/process/pid-file.ts";
 import { cliClient, RpcClient } from "#daemon/rpc/client.ts";
 import { rpcEndpoint } from "#daemon/rpc/endpoint.ts";
 import { SyncRunner } from "#daemon/runs/runner.ts";
-import { DaemonRuntime } from "#daemon/runtime.ts";
+import { DaemonRuntime, runDaemon } from "#daemon/runtime.ts";
 import { test } from "#test/kit/fixtures.ts";
 
 const unix = describe.skipIf(process.platform === "win32");
 
 unix("daemon lifecycle", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
 
   // Its own runtime, as the daemon fixture's is version "test"; closed in a finally since
   // onTestFinished runs only after the fixture has restored the env.
@@ -50,5 +53,14 @@ unix("daemon lifecycle", () => {
       finish();
       await closing;
     }
+  });
+
+  test("exits cleanly when another daemon owns the socket, dropping a token it inherited", async ({
+    daemon,
+  }) => {
+    await daemon.start();
+    vi.stubEnv("aireg_token_kit", "synthetic-token");
+    await expect(runDaemon("test")).resolves.toBe(0);
+    expect(process.env.aireg_token_kit).toBeUndefined();
   });
 });

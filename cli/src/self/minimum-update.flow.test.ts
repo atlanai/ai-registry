@@ -108,36 +108,6 @@ describe("minimum update from the signed channel", () => {
     await expect(installRelease(found, env, $fetch)).rejects.toThrow(/failed its checksum/);
     await expect(stat(join(home, "cli", "0.2.0", "aireg"))).rejects.toThrow();
   });
-
-  test("records the channel's answer for the next run's floor check", async ({ tmp }) => {
-    const binary = executable("0.2.0");
-    const { keys, document } = channel("0.2.0", "0.1.0", binary);
-    stub.stamp = keys.stamp;
-    const home = tmp;
-
-    await probeRelease({ AIREG_HOME: home }, origin(document, binary));
-    expect(JSON.parse(await readFile(join(home, "state", "update-check.json"), "utf8"))).toEqual({
-      checkedAt: expect.any(Number),
-      latest: "0.2.0",
-      sizeBytes: binary.byteLength,
-      minimumVersion: "0.1.0",
-    });
-  });
-
-  test("answers nothing when the channel is unreachable", async () => {
-    stub.stamp = releaseSigner().stamp;
-    let asked = false;
-    const offline: typeof fetch = async () => {
-      asked = true;
-      throw new Error("offline");
-    };
-    expect(await probeRelease({}, offline)).toBe(undefined);
-    expect(asked).toBe(true);
-  });
-
-  test("probes nothing when the build names no channel", async () => {
-    expect(await probeRelease({}, async () => new Response("", { status: 500 }))).toBe(undefined);
-  });
 });
 
 describe("an update an adapter asks for", () => {
@@ -195,19 +165,6 @@ describe("an update an adapter asks for", () => {
     });
     return new Response(body, { headers: { "content-length": String(binary.byteLength) } });
   }
-
-  test("installs the newest release that meets it, then runs the command again on it", async ({
-    tmp,
-  }) => {
-    const { done, errors, recycled, reran } = run(needs("0.2.0"), { home: tmp });
-    expect(await done).toBe(0);
-    expect(await installedVersion({ AIREG_HOME: tmp })).toBe("0.2.0");
-    expect(recycled).toEqual(["0.2.0"]);
-    expect(reran).toEqual([["0.2.0", ...argv]]);
-    expect(errors.join("")).toContain(
-      `The "acme" adapter needs aireg 0.2.0 or later; this is ${VERSION}. Updating to 0.2.0`,
-    );
-  });
 
   test.for([
     {

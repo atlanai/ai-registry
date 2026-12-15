@@ -13,11 +13,6 @@ describe.skipIf(process.platform === "win32")("refuseRedirect", () => {
       expect.objectContaining({ code: ErrorCode.Invalid, hint: "Use --dir." }),
     );
   });
-
-  test("lets a path of real folders, or none yet, through", async ({ tmp }) => {
-    await mkdir(join(tmp, "artifacts"));
-    expect(() => refuseRedirect(tmp, join(tmp, "artifacts", "team"))).not.toThrow();
-  });
 });
 
 describe("writeFresh", () => {

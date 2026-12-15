@@ -13,7 +13,7 @@ const NAMES_LIMIT = 50;
 type Registry = { location: string; adapter: string | undefined };
 
 /** A registry's type, and its `owner/repo` when it is on github.com and so can be checked. */
-export function sourceOf({ adapter, location }: Registry): {
+function sourceOf({ adapter, location }: Registry): {
   sourceType: SourceType;
   slug?: string;
 } {

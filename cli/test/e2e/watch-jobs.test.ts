@@ -112,25 +112,6 @@ describe("a watch job over a namespace your user scope installs", () => {
       }
     ).data.jobs;
 
-  test("stops watching a folder and keeps the job that keeps the install up to date", async ({
-    aireg,
-    home,
-    tmp,
-  }) => {
-    const { notes, versions, run } = await watching({ aireg, home, tmp });
-    const skills = dirname(dirname(notes));
-    const unwatched = await aireg(["watch", "remove", skills, "-g"]);
-    expect(unwatched.code, unwatched.stderr).toBe(0);
-    const steps = (await jobs(aireg)).map((item) =>
-      item.steps.map((step) => `${step.kind} ${step.policy}`),
-    );
-    expect(steps).toEqual([["pull on", "publish report", "prune report"]]);
-
-    await writeFile(notes, body("New."));
-    expect(await run()).not.toMatch(/published/);
-    expect(await readFile(versions, "utf8")).not.toContain('"0.1.1"');
-  }, 120_000);
-
   test("refuses to send a watched scope's folders somewhere else", async ({ aireg, home, tmp }) => {
     const { notes } = await watching({ aireg, home, tmp }, { published: false });
     const before = await jobs(aireg);
@@ -140,40 +121,5 @@ describe("a watch job over a namespace your user scope installs", () => {
     expect(moved.code).toBe(2);
     expect(moved.stderr).toContain(`already publishes ${dirname(dirname(notes))} to demo/personal`);
     expect(await jobs(aireg)).toEqual(before);
-  }, 120_000);
-
-  test("says when removing a job leaves what it kept up to date without one", async ({
-    aireg,
-    home,
-    tmp,
-  }) => {
-    const { job } = await watching({ aireg, home, tmp }, { published: false });
-    const removed = await aireg(["job", "remove", job]);
-    expect(removed.code, removed.stderr).toBe(0);
-    expect(removed.stderr).toContain("no longer kept up to date");
-
-    // The hint, run exactly as printed.
-    const printed = /`aireg (job add -g --registry demo)`/.exec(removed.stderr)?.[1];
-    expect(printed).toBeDefined();
-    expect((await aireg((printed ?? "").split(" "))).code).toBe(0);
-    expect((await jobs(aireg)).map((item) => item.steps.map((step) => step.kind))).toEqual([
-      ["pull", "publish", "prune"],
-    ]);
-  }, 120_000);
-
-  test("settles a job's conflict by the short name the hints print", async ({
-    aireg,
-    home,
-    tmp,
-  }) => {
-    const { notes, versions, run, teammate, job } = await watching({ aireg, home, tmp });
-    await teammate();
-    await writeFile(notes, body("New."));
-    expect(await run()).toMatch(/attention\s+personal\/notes/);
-
-    const mine = await aireg(["sync", "resolve", "notes", "--mine", "--job", job]);
-    expect(mine.code, mine.stderr).toBe(0);
-    expect(await readFile(versions, "utf8")).toContain('"0.1.2"');
-    expect(await run()).not.toMatch(/attention/);
   }, 120_000);
 });

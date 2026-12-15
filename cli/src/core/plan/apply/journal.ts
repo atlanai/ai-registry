@@ -69,9 +69,7 @@ export interface Recovered {
 }
 
 /** Paths an install in progress, or a crashed one, may be writing; the lock names them only after. */
-export async function journaledWrites(
-  roots: Pick<Roots, "cwd" | "applyJournal">,
-): Promise<string[]> {
+async function journaledWrites(roots: Pick<Roots, "cwd" | "applyJournal">): Promise<string[]> {
   const journal = await readJournal(roots.applyJournal);
   return (journal?.writes ?? []).map((path) => resolve(roots.cwd, path));
 }

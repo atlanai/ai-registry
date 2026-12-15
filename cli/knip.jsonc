@@ -24,7 +24,5 @@
     "src/cli/ui/protocol.ts",
     "ui/src/main.tsx",
     "ui/vite.config.ts"
-  ],
-  // util-linux's, which a test runs to give aireg a terminal of its own.
-  "ignoreBinaries": ["script"]
+  ]
 }

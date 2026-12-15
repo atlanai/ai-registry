@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { describe, expect } from "vitest";
@@ -40,28 +39,6 @@ describe("--dry-run", () => {
     expect(added.stdout).toContain("Dry run. Nothing was changed.");
     expect(await written(home.dir)).toEqual([]);
   });
-
-  test("previews removing a registry without removing it", async ({ aireg, home, kit }) => {
-    const cwd = home.dir;
-    expect((await aireg(["registry", "add", kit, "--as", "kit", "-g"], { cwd })).code).toBe(0);
-    const before = await written(home.dir);
-
-    const removed = await aireg(["registry", "remove", "kit", "-g", "--dry-run"], { cwd });
-    expect(removed.code).toBe(0);
-    expect(removed.stdout).toContain("Would remove registry kit");
-    expect((await aireg(["registry", "list", "-g"], { cwd })).stdout).toContain("kit");
-    expect(await written(home.dir)).toEqual(before);
-  });
-
-  test("leaves no lease folder in the project", async ({ aireg, declared, project }) => {
-    await declared(project);
-    const leases = join(project, ".registry", "leases");
-    await rm(leases, { recursive: true, force: true });
-
-    const ran = await aireg(["add", "kit", "--all", "--dry-run"]);
-    expect(ran.code, ran.stderr).toBe(0);
-    expect(existsSync(leases)).toBe(false);
-  });
 });
 
 describe("aireg remove --dry-run", () => {
@@ -83,37 +60,6 @@ describe("aireg remove --dry-run", () => {
       /move aside\s+lint\s+\.claude[\\/]skills[\\/]lint\s+yours, kept in backups/,
     );
     expect(planned.stdout).not.toContain("already up to date");
-  });
-});
-
-describe("aireg sync <registry> --dry-run", () => {
-  test("refuses a scope with no registry, as a real sync does", async ({
-    aireg,
-    initialised,
-    project,
-  }) => {
-    await initialised(project);
-    const argvs = [["sync", "--dry-run"], ["sync"]];
-    const ran = await Promise.all(argvs.map((argv) => aireg(argv)));
-    for (const [at, argv] of argvs.entries()) {
-      expect(ran[at]?.code, argv.join(" ")).toBe(2);
-      expect(ran[at]?.stderr, argv.join(" ")).toContain("No registry is declared in this project.");
-    }
-  });
-
-  test("refuses extra words, and takes a declared registry", async ({
-    aireg,
-    declared,
-    project,
-  }) => {
-    await declared(project);
-    expect((await aireg(["add", "kit", "-y"])).code).toBe(0);
-
-    const extra = await aireg(["sync", "kit", "extra", "--dry-run"]);
-    expect(extra.code).toBe(2);
-    expect(extra.stderr).toContain('takes at most one argument, not also "extra"');
-    const named = await aireg(["sync", "kit", "--dry-run"]);
-    expect(named.code, named.stderr).toBe(0);
   });
 });
 

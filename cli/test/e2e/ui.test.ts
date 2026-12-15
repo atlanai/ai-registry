@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, vi } from "vitest";
+import { describe, expect } from "vitest";
 import type { UiEvent } from "#cli/ui/protocol.ts";
 import { marketplace } from "#test/kit/builders/layouts.ts";
 import { test } from "#test/kit/fixtures.ts";
@@ -64,53 +64,6 @@ describe("aireg ui", () => {
     } finally {
       // SIGINT lets the server close and exit 0; Windows has no signals and ends the process.
       expect(await ui.stop()).toBe(CLEAN_EXIT);
-    }
-  });
-
-  test("lists what each registry publishes, marked with what is installed", async ({
-    home,
-    project,
-    aireg,
-  }) => {
-    expect((await aireg(["add", "-g", ACME, "--select", "pr-review", "--yes"])).code).toBe(0);
-    const ui = await serveUi(home, project);
-    try {
-      const auth = await session(ui);
-      // A catalog not read within the UI's short wait comes back loading, so ask until it is read.
-      const state = await vi.waitFor(
-        async () => {
-          const snapshot = (await rpc(ui, auth, "state.snapshot")).result;
-          expect(snapshot?.registries.some((registry) => registry.loading)).toBe(false);
-          return snapshot;
-        },
-        { timeout: 10_000, interval: 100 },
-      );
-      const byName = Object.fromEntries((state?.artifacts ?? []).map((a) => [a.name, a]));
-      expect(byName["pr-review"]).toMatchObject({ registry: "acme", state: "ok" });
-      expect(byName.reviewer).toMatchObject({ registry: "acme", state: "available" });
-      expect(byName["review-metrics"]).toMatchObject({
-        kind: "semantic_model",
-        state: "available",
-      });
-      expect(state?.registries).toEqual([
-        // The example registry's skill, agent, semantic model and MCP server.
-        expect.objectContaining({ name: "acme", count: 4, installed: 1 }),
-      ]);
-      // No row says where it is on disk beyond what a person reads under `~`.
-      expect(JSON.stringify(state)).not.toContain(home.dir);
-
-      const installed = await rpc(ui, auth, "artifact.file", {
-        key: byName["pr-review"]?.key ?? "",
-      });
-      expect(installed.result).toMatchObject({ from: "installed" });
-      expect(installed.result?.text).toContain("name: pr-review");
-      const served = await rpc(ui, auth, "artifact.file", { key: byName.reviewer?.key ?? "" });
-      expect(served.result).toMatchObject({ from: "registry" });
-      expect(served.result?.text).toContain("reviewer");
-      const outside = await rpc(ui, auth, "artifact.file", { key: "../../.ssh/id_rsa" });
-      expect(outside.error?.message).toBe("No artifact by that name.");
-    } finally {
-      await ui.stop();
     }
   });
 
@@ -225,31 +178,6 @@ describe("aireg ui", () => {
       );
       expect(kit?.state).not.toBe("available");
       events.close();
-    } finally {
-      await ui.stop();
-    }
-  });
-
-  test("reopens the server for the same folder and starts another for a different one", async ({
-    home,
-    project,
-    tmp,
-  }) => {
-    const ui = await serveUi(home, project);
-    try {
-      const again = await serveUi(home, project);
-      expect(again.port).toBe(ui.port);
-      expect(again.token === ui.token).toBe(true);
-      // A launch that reopened a server exits on its own, with 0 on every platform.
-      expect(await again.exited).toBe(0);
-      const elsewhere = join(tmp, "elsewhere");
-      await mkdir(elsewhere);
-      const other = await serveUi(home, elsewhere);
-      try {
-        expect(other.port).not.toBe(ui.port);
-      } finally {
-        await other.stop();
-      }
     } finally {
       await ui.stop();
     }

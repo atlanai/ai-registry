@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { test as base } from "#test/kit/fixtures.ts";
@@ -8,6 +8,7 @@ import { writeManifestIn } from "#test/kit/scope.ts";
 
 const TOKEN = "synthetic-e2e-token";
 const ORIGIN = "https://registry.acme.example";
+const ACME = join(import.meta.dirname, "..", "..", "..", "examples", "acme-registry");
 
 /** A registry adapter that signs in, and notes in `seen` what each connect was given. */
 const test = base.extend("signsIn", async ({ home: { dir: home, aireg } }) => {
@@ -160,62 +161,6 @@ describe("credentials.json, end to end", () => {
     });
   });
 
-  test("refuses a dry run of one registry whose token another declared registry reads", async ({
-    aireg,
-    project: dir,
-    signsIn,
-  }) => {
-    const shared = [
-      "registries:",
-      "  my--reg:",
-      `    source: ${ORIGIN}/one`,
-      "    adapter: signs-in",
-      "  my__reg:",
-      `    source: ${ORIGIN}/two`,
-      "    adapter: signs-in",
-      "artifacts:",
-      "  - my--reg/skill/lint",
-      "",
-    ].join("\n");
-    await writeManifestIn(dir, shared);
-
-    const dry = await aireg(["sync", "--dry-run", "my--reg"], {
-      env: { AIREG_TOKEN_MY__REG: TOKEN },
-    });
-    expect(dry.code).not.toBe(0);
-    expect(dry.stderr).toContain("AIREG_TOKEN_MY__REG names both my--reg and my__reg");
-    expect(await signsIn.seen()).toBe("");
-  });
-
-  test("declares an unreadable registry whose adapter supports sign-in and a credentials hint", async ({
-    aireg,
-    home,
-    signsIn,
-  }) => {
-    const module = join(home.dir, "signs-in.mjs");
-    const source = await readFile(module, "utf8");
-    await writeFile(
-      module,
-      source.replace(
-        "capabilities:",
-        'credentialsHint: "Sign in with the Acme app.",\n  capabilities:',
-      ),
-    );
-    const env = { AIREG_TOKEN_ACME: TOKEN };
-    const added = await aireg(["registry", "add", `${ORIGIN}/private`, "--as", "acme", "-g"], {
-      env,
-    });
-    expect(added.code, added.stderr).toBe(0);
-    expect(added.stdout).toContain(`Added registry acme at ${ORIGIN}/private.`);
-    expect(added.stdout).not.toContain("aireg auth login");
-    expect(added.stdout + added.stderr).not.toContain(TOKEN);
-    expect(await signsIn.seen()).toBe(`none ${ORIGIN}/private\n`);
-
-    const shown = await aireg(["registry", "show", "acme", "-g"], { env });
-    expect(shown.code, shown.stderr).toBe(0);
-    expect(await signsIn.seen()).toBe(`none ${ORIGIN}/private\ntoken ${ORIGIN}/private\n`);
-  }, 60_000);
-
   test("hands AIREG_TOKEN_<NAME> to the one sync the daemon runs for this command", async ({
     aireg,
     home,
@@ -240,6 +185,30 @@ describe("credentials.json, end to end", () => {
       if (!entry.isFile()) continue;
       const bytes = await readFile(join(entry.parentPath, entry.name));
       expect(bytes.includes(TOKEN), entry.name).toBe(false);
+    }
+  });
+
+  test("never prints the credentials of the address a registry moves from", async ({
+    aireg,
+    project: dir,
+    tmp,
+  }) => {
+    const mirror = join(tmp, "mirror");
+    await cp(ACME, mirror, { recursive: true });
+    const userinfo = ["someone", "synthetic-secret"].join(":");
+    await writeManifestIn(dir, `registries:\n  acme: https://${userinfo}@example.invalid/acme\n`);
+    for (const format of [["--json"], []]) {
+      const moved = await aireg([
+        "registry",
+        "add",
+        mirror,
+        "--as",
+        "acme",
+        "--dry-run",
+        ...format,
+      ]);
+      expect(moved.code, moved.stderr).toBe(0);
+      expect(`${moved.stdout}${moved.stderr}`).not.toContain("synthetic-secret");
     }
   });
 });

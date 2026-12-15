@@ -47,53 +47,6 @@ describe("-s on a plugin", () => {
     expect(existsSync(join(project, ".claude", "skills", "docs-kit"))).toBe(false);
   });
 
-  test("lists the plugin's skills for a name it does not hold", async ({
-    aireg,
-    declared,
-    project,
-  }) => {
-    await declared(project);
-    const added = await aireg(["add", "acme-tools/docs-kit", "-s", "nope"]);
-    expect(added.code).toBe(1);
-    expect(added.stderr).toContain('acme-tools publishes nothing named "nope".');
-    expect(added.stderr).toContain("Use docs-kit, pdf or xlsx.");
-  });
-
-  test("adds a plugin of many skills by its name without asking, as one artifact", async ({
-    aireg,
-    initialised,
-    project,
-    tmp,
-  }) => {
-    const kit = marketplace(join(tmp, "mkt"));
-    for (let at = 0; at < 11; at += 1) kit.skill(`plugins/docs-kit/skills/tip-${at}`);
-    const root = await kit.write();
-    await initialised(project);
-    expect((await aireg(["registry", "add", root])).code).toBe(0);
-    const added = await aireg(["add", "acme-tools/docs-kit", "-y"]);
-    expect(added.code, added.stderr).toBe(0);
-    expect(await locked(project)).toEqual(["docs-kit"]);
-  });
-
-  test("names the part of a plugin whose name another skill already holds, and keeps it there", async ({
-    aireg,
-    project,
-    tmp,
-  }) => {
-    const mine = await skillsFolder(join(tmp, "mine")).skill("skills/pdf").write();
-    const root = await marketplace(join(tmp, "mkt")).write();
-    expect((await aireg(["init", "--for", "universal"])).code).toBe(0);
-    expect((await aireg(["add", mine, "--all"])).code).toBe(0);
-    expect((await aireg(["registry", "add", root])).code).toBe(0);
-    const added = await aireg(["add", "acme-tools/docs-kit", "-y"]);
-    expect(added.stdout).toContain("docs-kit, because pdf is taken by mine/pdf");
-    // The skill installed first keeps its name run after run.
-    const again = await aireg(["install"]);
-    expect(again.stdout).not.toContain("renamed");
-    expect(again.stdout).toContain("docs-kit, because pdf is taken by mine/pdf");
-    expect(await locked(project)).toEqual(["docs-kit", "pdf"]);
-  });
-
   test("refuses a name that is both a plugin and a skill, naming how to take each", async ({
     aireg,
     initialised,

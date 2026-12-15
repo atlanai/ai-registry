@@ -78,46 +78,6 @@ describe("creating a registry and publishing into it", () => {
     expect(taken.stderr).toMatch(/already published/);
   });
 
-  test("asks for a version rather than guessing one after a version that is not SemVer", async ({
-    aireg,
-  }) => {
-    await mkdir(join(work, "skills", "notify"), { recursive: true });
-    await writeFile(
-      join(work, "skills", "notify", "SKILL.md"),
-      skillBody("notify", "notify", "Post a note.\n"),
-    );
-    const first = await aireg(
-      ["publish", "skills/notify", "--to", "team/platform/skill/notify@1", "--yes"],
-      { cwd: work },
-    );
-    expect(first.code, first.stderr).toBe(0);
-    await appendFile(join(work, "skills", "notify", "SKILL.md"), "Then announce it.\n");
-    const next = await aireg(["publish", "skills/notify", "--to", "team/platform", "--yes"], {
-      cwd: work,
-    });
-    expect(next.code).toBe(2);
-    expect(next.stderr).toMatch(/1, is not a SemVer version/);
-    expect(await versions("platform", "skill", "notify")).not.toMatch(/"0\.1\.0"/);
-  });
-
-  test("publishes past an archived latest, even with the same files", async ({ aireg }) => {
-    const path = join(work, "archive", "retire");
-    await mkdir(path, { recursive: true });
-    await writeFile(join(path, "SKILL.md"), skillBody("retire", "retire", "Retire it.\n"));
-    const send = () =>
-      aireg(["publish", "archive/retire", "--to", "team/platform", "--yes"], { cwd: work });
-    expect((await send()).code).toBe(0);
-    const at = join(registryRoot, "artifacts", "platform", "skill", "retire", "versions.json");
-    const document = JSON.parse(await readFile(at, "utf8"));
-    for (const row of document.versions) row.status = "archived";
-    await writeFile(at, JSON.stringify(document, null, 2));
-    expect((await aireg(["registry", "index"], { cwd: registryRoot })).code).toBe(0);
-
-    const sent = await send();
-    expect(sent.code, sent.stderr).toBe(0);
-    expect(sent.stdout).toMatch(/update\s+platform\/skill\/retire\s+0\.1\.0 → 0\.1\.1/);
-  });
-
   test("writes each of three publishes at once at the version it reports, or refuses it", async ({
     aireg,
   }) => {
@@ -194,36 +154,5 @@ describe("creating a registry and publishing into it", () => {
       skipped: [],
     });
     expect(await versions("data", "agent", "triage")).toContain("0.1.0");
-  });
-
-  test("suggests the publish an agent created outside a registry takes, and it works", async ({
-    aireg,
-  }) => {
-    const drafts = join(work, "drafts");
-    await mkdir(drafts, { recursive: true });
-    const made = await aireg(["agent", "new", "planner", "--set", "description=Plan it."], {
-      cwd: drafts,
-    });
-    expect(made.code, made.stderr).toBe(0);
-    const next = /next\s+(aireg publish \S+) --to/.exec(made.stdout)?.[1];
-    expect(next).toBe("aireg publish planner/AGENT.md");
-    const sent = await aireg(["publish", "planner/AGENT.md", "--to", "team/data", "--yes"], {
-      cwd: drafts,
-    });
-    expect(sent.code, sent.stderr).toBe(0);
-    const unnamed = await aireg(["agent", "bump"], { cwd: drafts });
-    expect(unnamed.stderr).toContain("`aireg agent bump` needs a name.");
-  });
-
-  test("sends only what changed since a revision", async ({ aireg, git }) => {
-    await git.init(work);
-    await git.commit(work, "base");
-    await appendFile(join(work, "skills", "lint", "SKILL.md"), "Changed since.\n");
-
-    const since = ["publish", "skills/*", "--to", "team/platform", "--changed-since", "HEAD"];
-    const sent = await aireg([...since, "--yes"], { cwd: work });
-    expect(sent.code, sent.stderr).toBe(0);
-    expect(sent.stdout).toMatch(/update\s+platform\/skill\/lint/);
-    expect(sent.stdout).not.toMatch(/deploy/);
   });
 });

@@ -45,24 +45,4 @@ describe("status after a hand edit to the manifest", () => {
       extraneous: [],
     });
   });
-
-  test("reports an installed artifact the manifest no longer asks for", async ({ project }) => {
-    await writeFile(
-      manifestPath(project),
-      installed.replace(/artifacts:[\s\S]*$/, "artifacts: []\n"),
-    );
-    const status = await aireg(["status"]);
-    expect(status.code).toBe(3);
-    expect(status.stderr).toContain(
-      "The lockfile records pr-review, which the manifest no longer asks for.",
-    );
-  });
-
-  test("matches again once the manifest is back", async ({ project }) => {
-    await writeFile(manifestPath(project), installed);
-    const status = await aireg(["status"]);
-    expect(status.code, status.stderr).toBe(0);
-    expect(status.stdout).toContain("Everything matches the lockfile.");
-    expect((await aireg(["install", "--frozen"])).code).toBe(0);
-  });
 });

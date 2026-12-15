@@ -33,7 +33,7 @@ const MEANING: Record<PolicyAxis, readonly string[]> = {
 };
 
 /** Read-only on purpose: a write from a scrolling list is how a policy changes by accident. */
-export function settingsView(props: {
+function settingsView(props: {
   width: number;
   state: ConsoleState;
   cursor: number;

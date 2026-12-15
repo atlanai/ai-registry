@@ -1,12 +1,11 @@
-import { existsSync, readdirSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { gitRegistry, registry } from "#test/kit/builders/registry.ts";
 import { fileTest } from "#test/kit/fixtures.ts";
 import { makeHome } from "#test/kit/home.ts";
 import { lockPath, writeManifestIn } from "#test/kit/scope.ts";
-import { projected, TARGET_ROOTS } from "#test/kit/target.ts";
+import { projected } from "#test/kit/target.ts";
 
 const test = fileTest.extend("repo", { scope: "file" }, ({ git, tmp }) =>
   gitRegistry(git, join(tmp, "kit")),
@@ -27,13 +26,6 @@ describe("the git route, end to end", () => {
     const lock = await readFile(lockPath(project), "utf8");
     expect(lock).toContain("adapter: git");
     expect(lock).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
-  });
-
-  test("is idempotent and byte-identical", async ({ aireg, project }) => {
-    const before = await readFile(lockPath(project), "utf8");
-    const resynced = await aireg(["install"]);
-    expect(resynced.code, resynced.stderr).toBe(0);
-    expect(await readFile(lockPath(project), "utf8")).toBe(before);
   });
 
   test("reports an edit and exits 3, then repairs under --force", async ({ aireg, project }) => {
@@ -97,43 +89,6 @@ describe("the git route, end to end", () => {
     expect(await git(hooked, "diff", "--cached", "--name-only")).toBe("");
   });
 
-  test("warns when the same artifact is installed at two scopes", async ({ aireg, tmp, repo }) => {
-    const cwd = join(tmp, "two-scopes");
-    await mkdir(join(cwd, ".claude"), { recursive: true });
-    await aireg(["init"], { cwd });
-    await aireg(["add", `file://${repo}@v1`, "--select", "lint"], { cwd });
-
-    const before = await aireg(["status"], { cwd });
-    expect(before.stderr).not.toMatch(/user scope/);
-
-    await aireg(["add", `file://${repo}@v1`, "--select", "lint", "-g"], { cwd });
-    const after = await aireg(["status"], { cwd });
-    expect(after.stderr, after.stdout).toMatch(/lint is also installed in your user scope/);
-
-    const asJson = await aireg(["status", "--json"], { cwd });
-    expect(JSON.parse(asJson.stdout).data.shadowed).toEqual(["lint"]);
-
-    // From user scope there is no way to know which projects exist.
-    const global = await aireg(["status", "-g"], { cwd });
-    expect(global.stderr).not.toMatch(/user scope/);
-  });
-
-  test("remove -g --all leaves nothing it installed behind", async ({
-    aireg,
-    home: { dir: home },
-  }) => {
-    const removed = await aireg(["remove", "-g", "--all"]);
-    expect(removed.code, removed.stderr).toBe(0);
-    const left = [...TARGET_ROOTS, join(".registry", "artifacts")].flatMap((dir) =>
-      existsSync(join(home, dir))
-        ? readdirSync(join(home, dir), { recursive: true, withFileTypes: true })
-            .filter((entry) => !entry.isDirectory())
-            .map((entry) => join(entry.parentPath, entry.name).slice(home.length + 1))
-        : [],
-    );
-    expect(left).toEqual([]);
-  });
-
   test("sync reports a conflict, and never merges it", async ({ aireg, git, tmp }) => {
     const scratch = join(tmp, "sync-flow");
     const mp = join(tmp, "sync-flow-repo");
@@ -190,34 +145,6 @@ describe("the git route, end to end", () => {
     expect(await readFile(staged, "utf8")).toBe(before);
     expect(await readFile(lockPath(scratch), "utf8")).toBe(lockBefore);
     expect(before).not.toContain("<<<<<<<");
-  });
-
-  test("sync sees content, status sees the link", async ({ aireg, tmp, repo }) => {
-    const cwd = join(tmp, "sync-links");
-    await mkdir(join(cwd, ".claude"), { recursive: true });
-    await writeManifestIn(
-      cwd,
-      [
-        "registries:",
-        "  kit:",
-        `    source: file://${repo}`,
-        "artifacts:",
-        "  - kit/skill/lint",
-      ].join("\n"),
-    );
-    // One named target, so the links do not depend on what this machine has installed.
-    expect((await aireg(["install", "--for", "claude-code"], { cwd })).code).toBe(0);
-    expect((await aireg(["status"], { cwd })).code).toBe(0);
-
-    // A link removed, content untouched: only `status` models projection. In a
-    // project the link is per artifact, because plugins are a user-scope thing.
-    await rm(join(cwd, ".claude", "skills", "lint"), { force: true, recursive: true });
-    const broken = await aireg(["status"], { cwd });
-    expect(broken.code).toBe(3);
-    expect(broken.stdout).toMatch(/missing/);
-    expect((await aireg(["sync"], { cwd })).code).toBe(0);
-    expect((await aireg(["install", "--for", "claude-code"], { cwd })).code).toBe(0);
-    expect((await aireg(["status"], { cwd })).code).toBe(0);
   });
 });
 

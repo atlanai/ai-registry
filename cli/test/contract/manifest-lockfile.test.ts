@@ -100,37 +100,25 @@ describe("the schema describes every key the parser reads", () => {
   const entry = (node: unknown): Node =>
     Object.values((node as Node).patternProperties ?? {})[0] ?? {};
 
-  test("at the top level", () => {
+  test("at the top level, on a registry across every transport, and on an export", () => {
     expect(Object.keys(schema.properties).sort()).toEqual([...MANIFEST_KEYS].sort());
-  });
-
-  test("on a registry, across every transport", () => {
-    const described = new Set<string>();
-    for (const branch of entry(schema.properties.registries).anyOf ?? []) {
-      for (const key of props(branch)) described.add(key);
-    }
-    expect([...described].sort()).toEqual([...REGISTRY_KEYS].sort());
-  });
-
-  test("on an export", () => {
+    const registry = new Set(
+      (entry(schema.properties.registries).anyOf ?? []).flatMap((branch) => props(branch)),
+    );
+    expect([...registry].sort()).toEqual([...REGISTRY_KEYS].sort());
     const exports = schema.properties.exports as Node;
-    const described = (exports.items?.anyOf ?? []).flatMap(props);
-    expect(described.sort()).toEqual([...EXPORT_KEYS].sort());
+    expect((exports.items?.anyOf ?? []).flatMap(props).sort()).toEqual([...EXPORT_KEYS].sort());
   });
 });
 
 // The regenerate-and-diff gate, where it can name the command to run.
-describe("the published schema is what the definitions produce", () => {
-  for (const [name, definition] of Object.entries(GENERATED)) {
-    test(`${name} is up to date`, () => {
-      const onDisk = readFileSync(join(SCHEMAS, name), "utf8");
-      expect(onDisk, "run `pnpm run schema` and commit the result").toBe(render(definition));
-    });
-  }
-  for (const [name, text] of Object.entries(kindCopies())) {
-    test(`${name} is the spec's`, () => {
-      const onDisk = readFileSync(join(SCHEMAS, name), "utf8");
-      expect(onDisk, "run `pnpm run schema` and commit the result").toBe(text);
-    });
-  }
+test("every published schema is what the definitions produce", () => {
+  const expected = {
+    ...Object.fromEntries(Object.entries(GENERATED).map(([name, def]) => [name, render(def)])),
+    ...kindCopies(),
+  };
+  const stale = Object.entries(expected)
+    .filter(([name, text]) => readFileSync(join(SCHEMAS, name), "utf8") !== text)
+    .map(([name]) => name);
+  expect(stale, "run `pnpm run schema` and commit the result").toEqual([]);
 });

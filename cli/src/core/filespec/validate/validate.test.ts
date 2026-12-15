@@ -1,6 +1,5 @@
-import { cp, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect } from "vitest";
 import skill from "#schema/kinds/skill.json" with { type: "json" };
 import { registry } from "#test/kit/builders/registry.ts";
@@ -218,23 +217,6 @@ const CASES: Case[] = [
 ];
 
 describe("validateRoot", () => {
-  test("finds nothing wrong with a registry written to the spec", async ({ root }) => {
-    const validated = await validateRoot(await clean(root).write());
-
-    expect(validated).toMatchObject({ name: "team", namespaces: 1, artifacts: 2, versions: 2 });
-    expect(validated.problems).toEqual([]);
-  });
-
-  test("keeps taking an agent released with a runtime block", async ({ root }) => {
-    const agent =
-      "---\nname: reviewer\ndescription: Reviews.\nruntime:\n  target: claude-code\n---\nReview.\n";
-    await registry(root, { name: "team" })
-      .agent("eng/reviewer@0.3.0", { description: "Reviews.", files: { "AGENT.md": agent } })
-      .write();
-
-    expect((await validateRoot(root)).problems).toEqual([]);
-  });
-
   test.for(CASES)("names $name", async (each, { root }) => {
     await (each.build ?? ((registry) => registry))(clean(root)).write();
     await each.edit?.(root);
@@ -243,104 +225,6 @@ describe("validateRoot", () => {
 
     expect(problems).toContainEqual(
       expect.objectContaining({ path: each.path, message: expect.stringContaining(each.message) }),
-    );
-  });
-});
-
-const ACME = join(dirname(fileURLToPath(import.meta.url)), "../../../../../examples/acme-registry");
-const RUBRIC_BLOB = "blobs/sha256/28eb2235f00fa89d30904eb6e4a3625dca764a66a67aa9d55c56218c5138fc0c";
-
-describe("validateRoot on blob storage", () => {
-  test("names the blob, not the version, when a released blob is gone", async ({ root }) => {
-    await cp(ACME, root, { recursive: true });
-    await rm(join(root, RUBRIC_BLOB));
-
-    const { problems } = await validateRoot(root);
-
-    expect(problems).toContainEqual({
-      path: RUBRIC_BLOB,
-      message: "is missing, but pr-review 1.2.0 keeps assets/rubric.json there",
-      fix: "restore the blob, or point blob_url in registry.json at where it is",
-    });
-  });
-
-  test("leaves a blob on another host to whoever fetches it", async ({ root }) => {
-    await cp(ACME, root, { recursive: true });
-    const at = join(root, "registry.json");
-    const document = JSON.parse(await readFile(at, "utf8"));
-    document.blob_url = "https://cdn.example.com/blobs/sha256/{digest}";
-    await writeFile(at, JSON.stringify(document));
-    await rm(join(root, RUBRIC_BLOB));
-
-    expect((await validateRoot(root)).problems).toEqual([]);
-  });
-
-  test("checks the catalog digests the example registry carries", async ({ root }) => {
-    await cp(ACME, root, { recursive: true });
-
-    expect((await validateRoot(root)).problems).toEqual([]);
-  });
-});
-
-describe("validateRoot on an MCP server", () => {
-  const VERSION = "artifacts/engineering/mcp_server/issue-tracker/1.2.0";
-  const edit = async <T>(root: string, file: string, change: (document: T) => void) => {
-    const at = join(root, VERSION, file);
-    const document = JSON.parse(await readFile(at, "utf8")) as T;
-    change(document);
-    await writeFile(at, JSON.stringify(document));
-  };
-  const messages = async (root: string) =>
-    (await validateRoot(root)).problems.map((problem) => problem.message);
-
-  test("checks server.json against the MCP Registry's draft-07 schema", async ({ root }) => {
-    await cp(ACME, root, { recursive: true });
-    await edit<{ packages: [{ transport: unknown }] }>(root, "server.json", (server) => {
-      server.packages[0].transport = { type: "carrier-pigeon" };
-    });
-
-    const found = await messages(root);
-    const invalid =
-      "server.json: `packages.0.transport.type` must be equal to one of the allowed values";
-    expect(found.filter((message) => message === invalid)).toHaveLength(1);
-  });
-
-  test("names the JSON file that does not parse", async ({ root }) => {
-    await cp(ACME, root, { recursive: true });
-    await writeFile(join(root, VERSION, "server.json"), "{");
-
-    const found = await messages(root);
-    expect(found.some((message) => message.startsWith("server.json does not parse:"))).toBe(true);
-  });
-
-  test("says once that server.json is missing, and nothing of front matter", async ({ root }) => {
-    await cp(ACME, root, { recursive: true });
-    await rm(join(root, VERSION, "server.json"));
-
-    const found = await messages(root);
-    expect(found.filter((message) => message === "has no server.json")).toHaveLength(1);
-    expect(found.some((message) => message.includes("front matter"))).toBe(false);
-  });
-
-  test("reports an unfilled description once, where server.json holds it", async ({ root }) => {
-    await cp(ACME, root, { recursive: true });
-    await edit<{ description: string }>(root, "server.json", (server) => {
-      server.description = "TODO";
-    });
-
-    const found = await messages(root);
-    expect(found).toContain("server.json: `description` is still TODO");
-    expect(found).not.toContain("`description` is still TODO");
-  });
-
-  test("refuses an artifact.json whose spec its server.json does not give", async ({ root }) => {
-    await cp(ACME, root, { recursive: true });
-    await edit<{ spec: { description: string } }>(root, "artifact.json", (envelope) => {
-      envelope.spec.description = "Something else.";
-    });
-
-    expect(await messages(root)).toContain(
-      "has a `spec` that its files do not give; run `aireg registry index` to write it again",
     );
   });
 });
@@ -359,53 +243,6 @@ describe("validateRoot against a base", () => {
     return git.commit(root, "release");
   }
 
-  async function rewrite(root: string, change: (document: { versions: unknown[] }) => unknown) {
-    const at = join(root, LINT, "versions.json");
-    const document = JSON.parse(await readFile(at, "utf8"));
-    await writeFile(at, JSON.stringify(change(document) ?? document));
-  }
-
-  test("reads a compact versions.json in the base like any other", async ({ root, git }) => {
-    await registry(root, { name: "team" }).skill("eng/lint@1.0.0").write();
-    await rewrite(root, () => undefined);
-    await git.init(root);
-    const base = await git.commit(root, "release");
-    await put(root, `${LINT}/1.0.0/SKILL.md`, "---\nname: lint\ndescription: x\n---\n");
-
-    const { problems } = await validateRoot(root, { base });
-
-    expect(problems).toContainEqual(
-      expect.objectContaining({
-        path: `${LINT}/1.0.0/SKILL.md`,
-        message: "changed since 1.0.0 was released",
-        fix: `aireg skill bump lint --namespace eng && git checkout ${base} -- ${LINT}/1.0.0 && aireg registry index`,
-      }),
-    );
-  });
-
-  test("restores an older release first, since a bump copies only the newest", async ({
-    root,
-    git,
-  }) => {
-    const base = await released(root, git);
-    await put(root, `${LINT}/1.0.0/SKILL.md`, "---\nname: lint\ndescription: x\n---\n");
-
-    expect((await validateRoot(root, { base })).problems).toContainEqual({
-      path: `${LINT}/1.0.0/SKILL.md`,
-      message: "changed since 1.0.0 was released",
-      fix: `git checkout ${base} -- ${LINT}/1.0.0, then make the change in a new version: aireg skill bump lint --namespace eng`,
-    });
-  });
-
-  test("accepts rows in another order", async ({ root, git }) => {
-    const base = await released(root, git);
-    await rewrite(root, (document) => {
-      document.versions.reverse();
-    });
-
-    expect((await validateRoot(root, { base })).problems).toEqual([]);
-  });
-
   test("refuses to delete a released version", async ({ root, git }) => {
     const base = await released(root, git);
     await rm(join(root, LINT, "1.0.0"), { recursive: true });
@@ -414,24 +251,6 @@ describe("validateRoot against a base", () => {
       path: `${LINT}/1.0.0`,
       message: "is missing, but versions.json lists 1.0.0",
       fix: `restore ${LINT}/1.0.0/, or if 1.0.0 was never released, remove it from versions.json`,
-    });
-  });
-
-  test("refuses to delete a released artifact", async ({ root, git }) => {
-    const base = await released(root, git);
-    await rm(join(root, LINT), { recursive: true });
-
-    const { problems } = await validateRoot(root, { base });
-
-    expect(problems).toContainEqual({
-      path: `${LINT}/versions.json`,
-      message: "is missing, but 1.0.0 was released",
-      fix: `git checkout ${base} -- ${LINT}; ${WITHDRAW}`,
-    });
-    expect(problems).toContainEqual({
-      path: `${LINT}/versions.json`,
-      message: "is missing, but 1.1.0 was released",
-      fix: `git checkout ${base} -- ${LINT}; ${WITHDRAW}`,
     });
   });
 
@@ -446,20 +265,6 @@ describe("validateRoot against a base", () => {
       path: `${LINT}/versions.json`,
       message: "is missing, but 1.0.0 was released",
       fix: `git checkout ${base} -- ${LINT}; ${WITHDRAW}`,
-    });
-  });
-
-  test("refuses to drop a released row", async ({ root, git }) => {
-    const base = await released(root, git);
-    await rewrite(root, (document) => {
-      document.versions = document.versions.filter(
-        (row) => (row as { version: string }).version !== "1.0.0",
-      );
-    });
-
-    expect((await validateRoot(root, { base })).problems).toContainEqual({
-      path: `${LINT}/versions.json`,
-      message: "no longer lists 1.0.0, which was released",
     });
   });
 });

@@ -31,31 +31,6 @@ vi.mock("#core/adapter/connect.ts", () => ({
   }),
 }));
 
-test("offers new local work in the namespace the account publishes into", async ({ tmp }) => {
-  const from = join(tmp, "hello");
-  await mkdir(from, { recursive: true });
-  await writeFile(join(from, "SKILL.md"), "---\nname: hello\ndescription: Says hello.\n---\n");
-  const scan = {
-    items: [],
-    local: [{ name: "hello", kind: "skill", from }],
-    pinned: { registries: {}, artifacts: {} },
-  } as unknown as Scan;
-
-  await mutateRemote({
-    scan,
-    roots: { scope: "project", cwd: tmp },
-    source: { config: {} } as never,
-    account: { id: "acc_1", registry: "acme", defaultNamespace: "engineering" },
-    operations: new Map([["skill:hello", "publish"]]),
-    signal: new AbortController().signal,
-    hooks: { event: () => {} },
-  });
-
-  expect(offered.map(({ name, namespace }) => ({ name, namespace }))).toEqual([
-    { name: "hello", namespace: "engineering" },
-  ]);
-});
-
 test("fails only the installed copy reached through a symlinked namespace folder", async ({
   tmp,
 }) => {

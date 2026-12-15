@@ -123,4 +123,28 @@ describe("a refused publish", () => {
     expect(again.code, again.stderr).toBe(0);
     expect(existsSync(join(registryRoot, "artifacts", "platform", "skill", "pointed"))).toBe(false);
   });
+
+  test("refuses two folders of one skill name in one call, and publishes nothing", async ({
+    aireg,
+  }) => {
+    for (const [folder, summary] of [
+      ["one", "Extract text."],
+      ["two", "Fill forms."],
+    ] as const) {
+      await mkdir(join(work, "same", folder), { recursive: true });
+      await writeFile(
+        join(work, "same", folder, "SKILL.md"),
+        `---\nname: pdf\ndescription: ${summary}\n---\nUse it.\n`,
+      );
+    }
+    const sent = await aireg(
+      ["publish", "same/one", "same/two", "--to", "team/platform", "--yes"],
+      {
+        cwd: work,
+      },
+    );
+    expect(sent.code).not.toBe(0);
+    expect(sent.stderr).toContain("both skill pdf");
+    expect(existsSync(join(registryRoot, "artifacts", "platform", "skill", "pdf"))).toBe(false);
+  });
 });

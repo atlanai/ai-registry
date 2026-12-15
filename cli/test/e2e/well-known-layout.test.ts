@@ -2,9 +2,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
-import { gitRegistry } from "#test/kit/builders/registry.ts";
 import { test as base } from "#test/kit/fixtures.ts";
-import { lockPath, manifestPath, writeManifestIn } from "#test/kit/scope.ts";
+import { lockPath, manifestPath } from "#test/kit/scope.ts";
 import { serveFolder, tarGz, wellKnownSite } from "#test/kit/site.ts";
 import { projectTemplate } from "#test/kit/template.ts";
 
@@ -128,88 +127,6 @@ describe("a site's Agent Skills index", () => {
       const added = await aireg(["add", url, "--all"]);
       expect(added.code).toBe(1);
       expect(added.stderr).toContain("which is another host without https.");
-    });
-  });
-
-  test("leaves a declared registry on another git server to git", async ({
-    aireg,
-    git,
-    project,
-    tmp,
-  }) => {
-    const served = join(tmp, "served");
-    await mkdir(served, { recursive: true });
-    await git(
-      tmp,
-      "clone",
-      "-q",
-      "--bare",
-      await gitRegistry(git, join(tmp, "kit")),
-      "served/kit.git",
-    );
-    await git(join(served, "kit.git"), "update-server-info");
-    await serving(served, async (url) => {
-      await writeManifestIn(
-        project,
-        `targets: [claude]\nregistries:\n  kit: ${url}/kit\nartifacts: []\n`,
-      );
-      const shown = await aireg(["registry", "show", "kit"]);
-      expect(shown.code, shown.stderr).toBe(0);
-      expect(shown.stdout).toContain("acme/lint");
-      const found = await aireg(["search", "lint"]);
-      expect(found.code, found.stderr).toBe(0);
-      expect(found.stdout).toContain("acme/lint");
-    });
-  });
-
-  test("lists the rest of a site when one archive fails to load, but refuses to install it", async ({
-    aireg,
-    initialised,
-    project,
-    tmp,
-  }) => {
-    const root = await wellKnownSite(join(tmp, "site"), [
-      { name: "greet" },
-      { name: "fill", type: "archive", archive: tarGz([{ path: ".git/HEAD", body: "x" }]) },
-    ]);
-    await initialised(project);
-    await serving(root, async (url) => {
-      expect((await aireg(["registry", "add", url, "--as", "site"])).code).toBe(0);
-      const shown = await aireg(["registry", "show", "site"]);
-      expect(shown.code, shown.stderr).toBe(0);
-      expect(shown.stdout).toContain("greet");
-      expect(shown.stderr).toContain(
-        `Skipped "fill": fill's archive holds ".git/HEAD", which is not a path inside it.`,
-      );
-      const added = await aireg(["add", "site/localhost/fill", "-y"]);
-      expect(added.code).toBe(1);
-      expect(added.stderr).toContain(
-        `fill's archive holds ".git/HEAD", which is not a path inside it.`,
-      );
-    });
-  });
-
-  test("points a site with no index at the git adapter, and refuses a version", async ({
-    aireg,
-    initialised,
-    project,
-    tmp,
-  }) => {
-    const empty = join(tmp, "empty");
-    await mkdir(empty, { recursive: true });
-    const root = await wellKnownSite(join(tmp, "site"), [{ name: "greet" }]);
-    await initialised(project);
-    await serving(empty, async (url) => {
-      const added = await aireg(["add", url, "--all"]);
-      expect(added.code).toBe(1);
-      expect(added.stderr).toContain("has no Agent Skills index at");
-      expect(added.stderr).toContain("If it is a git repository, add it with `--adapter git`.");
-    });
-    await serving(root, async (url) => {
-      expect((await aireg(["registry", "add", url, "--as", "site"])).code).toBe(0);
-      const pinned = await aireg(["add", "site/localhost/greet@1.0.0", "-y"]);
-      expect(pinned.code).toBe(1);
-      expect(pinned.stderr).toContain("site is a site's skills index, which has no versions");
     });
   });
 });

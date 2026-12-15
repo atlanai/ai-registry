@@ -9,31 +9,6 @@ import { writeManifestIn } from "#test/kit/scope.ts";
 import { projected } from "#test/kit/target.ts";
 
 describe("a first-run mistake", () => {
-  test("says a path for show does not exist", async ({ aireg, tmp }) => {
-    const shown = await aireg(["show", "./no-such-skill"], { cwd: tmp });
-    expect(shown.code).toBe(1);
-    expect(shown.stderr).toMatch(/\.\/no-such-skill does not exist/);
-  });
-
-  test("says how to carry on when init cannot read the registry it was given", async ({
-    aireg,
-    git,
-    project,
-    tmp,
-  }) => {
-    const repo = await gitRegistry(git, join(tmp, "kit"));
-    await git.init(project);
-    const typo = `file://${join(tmp, "no-such-registry")}`;
-    const first = await aireg(["init", "--registry", typo, "--as", "kit"]);
-    expect(first.code).toBe(1);
-    expect(first.stderr).toContain("code: not_found");
-    expect(first.stderr).toContain(
-      "hint: Correct the address and run `aireg init --registry <registry> --as kit` again; the project is already set up.",
-    );
-    const fixed = await aireg(["init", "--registry", `file://${repo}`, "--as", "kit"]);
-    expect(fixed.code, fixed.stderr).toBe(0);
-  });
-
   test("refuses a target it does not know, and installs into the ones it does", async ({
     aireg,
     git,

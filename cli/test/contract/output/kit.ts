@@ -8,6 +8,8 @@ export const OUTPUT_SCHEMAS = join(import.meta.dirname, "..", "..", "..", "schem
 export interface OutputContract {
   /** Runs `aireg <args> --json`: how its `data` breaks the action's schema, or "" when it holds. */
   violations(aireg: Aireg, args: readonly string[], action: string): Promise<string>;
+  /** How `data` breaks the action's schema, or "" when it holds, for output read some other way. */
+  check(action: string, data: unknown): string;
   /** The actions the schema describes that no run has checked yet. */
   unchecked(): string[];
 }
@@ -19,15 +21,19 @@ export function outputContract(command: string): OutputContract {
   const ajv = new Ajv2020({ allErrors: true, strict: true });
   ajv.addSchema(document);
   const checked = new Set<string>();
+  const check = (action: string, data: unknown): string => {
+    const validate = ajv.getSchema(`${document.$id as string}#/$defs/${action}`);
+    if (validate === undefined) return `output/${command}.json describes no ${action}`;
+    checked.add(action);
+    return validate(data) ? "" : ajv.errorsText(validate.errors);
+  };
   return {
     async violations(aireg, args, action) {
       const ran = await aireg([...args, "--json"]);
       if (ran.code !== 0) return `exit ${ran.code}: ${ran.stderr}`;
-      const validate = ajv.getSchema(`${document.$id as string}#/$defs/${action}`);
-      if (validate === undefined) return `output/${command}.json describes no ${action}`;
-      checked.add(action);
-      return validate(ran.json().data) ? "" : ajv.errorsText(validate.errors);
+      return check(action, ran.json().data);
     },
+    check,
     unchecked: () => Object.keys(document.$defs as object).filter((action) => !checked.has(action)),
   };
 }

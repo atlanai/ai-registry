@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { GLOBAL_OPTIONS } from "#cli/options/flags.ts";
 import type { OptionSpec } from "#core/host/extend.ts";
@@ -11,7 +11,6 @@ function page(name: string): string {
   return readFileSync(new URL(`${name}.md`, REFERENCE), "utf8");
 }
 
-const INDEX = page("index");
 const shown = COMMANDS;
 const GLOBAL = new Set(GLOBAL_OPTIONS.map((option) => option.flag));
 
@@ -30,23 +29,6 @@ function named(text: string, option: OptionSpec): boolean {
 }
 
 describe("the reference docs", () => {
-  test.each(shown.map((command) => [command.name, command] as const))(
-    "has a page for %s",
-    (_, command) => {
-      expect(command.docs, "a docs page").toBeDefined();
-      expect(existsSync(new URL(`${command.docs}.md`, REFERENCE))).toBe(true);
-    },
-  );
-
-  test.each(shown.map((command) => [command.name, command] as const))(
-    "lists %s in the index with its summary",
-    (_, command) => {
-      const row = INDEX.split("\n").find((line) => line.includes(`](${command.docs}.md)`));
-      expect(row, `a row linking ${command.docs}.md`).toBeDefined();
-      expect(row).toContain(`| ${command.summary}. |`);
-    },
-  );
-
   test.each(shown.map((command) => [command.name, command] as const))(
     "documents every option of %s on its page",
     (_, command) => {

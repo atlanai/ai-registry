@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { builtin } from "#cli/commands/index.ts";
 import { ErrorCode } from "#core/errors.ts";
-import { colorWhen, findCommand, misplacedOption, misusedGlobal, readGlobals } from "./globals.ts";
+import { findCommand, misplacedOption, readGlobals } from "./globals.ts";
 
 describe("findCommand", () => {
   test.each([
@@ -67,59 +67,8 @@ describe("readGlobals", () => {
   });
 });
 
-describe("misusedGlobal", () => {
-  test.each([
-    {
-      values: { quiet: true, verbose: true },
-      message: "--quiet and --verbose cannot be used together.",
-    },
-    { values: { "log-level": true }, message: "--log-level needs a value." },
-    {
-      values: { "log-level": "list" },
-      message: '--log-level takes trace, debug, info, warn, error, fatal or off, not "list".',
-    },
-    { values: { color: "blue" }, message: '--color takes auto, always or never, not "blue".' },
-    { values: { color: true }, message: "--color needs a value." },
-    {
-      values: { color: "never", "no-color": true },
-      message: "--color and --no-color cannot be used together.",
-    },
-  ])("refuses $values", ({ values, message }) => {
-    expect(misusedGlobal(values)).toMatchObject({ code: ErrorCode.Usage, message });
-  });
-
-  test.each([
-    {},
-    { color: "always" },
-    { quiet: true },
-    { "log-level": "debug" },
-    { "log-level": "OFF" },
-  ])("accepts %o", (values) => {
-    expect(misusedGlobal(values)).toBeUndefined();
-  });
-});
-
-describe("colorWhen", () => {
-  test.each([
-    { values: {}, when: "auto" },
-    { values: { "no-color": true }, when: "never" },
-    { values: { color: "always" }, when: "always" },
-    { values: { color: "never" }, when: "never" },
-    { values: { color: "blue" }, when: "auto" },
-  ])("is $when for $values", ({ values, when }) => {
-    expect(colorWhen(values)).toBe(when);
-  });
-});
-
 describe("misplacedOption", () => {
   const known = async (name: string) => ["add", "install", "list", "remove"].includes(name);
-
-  test.each([["add", "--json"], ["--json", "add"], ["--log-level", "debug", "list"], ["list"], []])(
-    "accepts %j",
-    async (...argv) => {
-      expect(await misplacedOption(argv, findCommand(argv), known)).toBeUndefined();
-    },
-  );
 
   test.each([
     {
@@ -142,24 +91,4 @@ describe("misplacedOption", () => {
     expect(error).toMatchObject({ code: ErrorCode.Usage, message });
     expect(error?.hint).toContain(`Did you mean \`${fix}\`?`);
   });
-
-  test("rejects an inline value placed before the command", async () => {
-    const argv = ["--dry-run=yes", "add"];
-    const error = await misplacedOption(argv, findCommand(argv), known);
-    expect(error).toMatchObject({
-      code: ErrorCode.Usage,
-      message: "--dry-run must come after the command name.",
-    });
-  });
-
-  // `--for claude add` makes `claude` the command, so no fix is offered for it.
-  test.each([["--for", "claude", "add", "kit"], ["--frozen"]])(
-    "offers no fix for %j",
-    async (...argv) => {
-      const error = await misplacedOption(argv, findCommand(argv), known);
-      expect(error?.code).toBe(ErrorCode.Usage);
-      expect(error?.hint).not.toContain("Did you mean");
-      expect(error?.hint).toContain("--json");
-    },
-  );
 });

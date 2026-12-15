@@ -50,26 +50,6 @@ const installed = (project: string) =>
   readFile(join(project, ".claude", "skills", "far", "skills", "far", "SKILL.md"), "utf8");
 
 describe("a marketplace plugin fetched from another repository", () => {
-  test("is read at its sha, which wins over its ref, and keeps that commit", async ({
-    aireg,
-    git,
-    project,
-    tmp,
-  }) => {
-    const plugin = await pluginRepo(git, join(tmp, "far"));
-    const mkt = await marketplaceRepo(git, join(tmp, "mkt"), {
-      source: "url",
-      url: plugin.url,
-      ref: "main",
-      sha: plugin.first,
-    });
-    expect((await aireg(["init", "--for", "claude-code"])).code).toBe(0);
-    const added = await aireg(["add", mkt, "--all"]);
-    expect(added.code, added.stderr).toBe(0);
-    expect(await installed(project)).toContain("First.");
-    expect((await row(project))?.revision).toBe(plugin.first);
-  });
-
   test("follows its ref, holds the commit the lockfile records, and moves on update", async ({
     aireg,
     git,

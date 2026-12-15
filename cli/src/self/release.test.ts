@@ -65,16 +65,19 @@ beforeEach(() => {
   stub.stamp = undefined;
 });
 
-describe("resolveRelease from the signed channel", () => {
-  test("reads the stable manifest and derives the artifact URL", async () => {
-    const keys = releaseSigner();
-    stub.stamp = keys.stamp;
-    const manifest = manifestOf();
+function signed(manifest = manifestOf(), url = ARTIFACT, keyId = "release"): string {
+  const keys = releaseSigner();
+  stub.stamp = keys.stamp;
+  return document(manifest, keys.sign(canonicalPayload(manifest)), url, keyId);
+}
+
+describe("an update from the signed channel", () => {
+  test("downloads the signed artifact from its derived URL, never the manifest's url field", async () => {
     const seen: string[] = [];
-    const $fetch = origin(document(manifest, keys.sign(canonicalPayload(manifest))), payload, seen);
+    const $fetch = origin(signed(manifestOf(), EVIL), payload, seen);
 
     const release = await resolveRelease({}, $fetch);
-    expect(release.version).toBe("0.2.0");
+    expect(release).toMatchObject({ version: "0.2.0", minimumVersion: "0.1.0" });
     expect(release.plan).toEqual({
       kind: "manifest",
       url: ARTIFACT,
@@ -82,86 +85,50 @@ describe("resolveRelease from the signed channel", () => {
       sha256: sha256Hex(payload),
       size: payload.byteLength,
     });
-    expect(seen).toEqual([MANIFEST]);
-    expect(release.minimumVersion).toBe("0.1.0");
     expect(await downloadRelease(release, $fetch)).toEqual(payload);
     expect(seen).toEqual([MANIFEST, ARTIFACT]);
   });
 
-  test("never fetches the manifest's own url field", async () => {
-    const keys = releaseSigner();
-    stub.stamp = keys.stamp;
-    const manifest = manifestOf();
-    const seen: string[] = [];
-    const body = document(manifest, keys.sign(canonicalPayload(manifest)), EVIL);
-    const $fetch = origin(body, payload, seen);
-
+  test.each([
+    ["does not match the signed digest", "a standalone executablE", /failed its checksum/],
+    ["is not the signed size", "short", /wrong size/],
+  ])("aborts when the payload %s", async (_, served, message) => {
+    const $fetch = origin(signed(), new TextEncoder().encode(served), []);
     const release = await resolveRelease({}, $fetch);
-    expect(release.plan.kind === "manifest" && release.plan.url).toBe(ARTIFACT);
-    await downloadRelease(release, $fetch);
-    expect(seen).toEqual([MANIFEST, ARTIFACT]);
+    await expect(downloadRelease(release, $fetch)).rejects.toThrow(message);
   });
 
-  test("aborts the update when the payload does not match the signed digest", async () => {
-    const keys = releaseSigner();
-    stub.stamp = keys.stamp;
-    const manifest = manifestOf();
-    const body = document(manifest, keys.sign(canonicalPayload(manifest)));
-    const swapped = new TextEncoder().encode("a standalone executablE");
-    const $fetch = origin(body, swapped, []);
-
-    const release = await resolveRelease({}, $fetch);
-    await expect(downloadRelease(release, $fetch)).rejects.toThrow(/failed its checksum/);
-  });
-
-  test("aborts the update when the payload is not the signed size", async () => {
-    const keys = releaseSigner();
-    stub.stamp = keys.stamp;
-    const manifest = manifestOf();
-    const body = document(manifest, keys.sign(canonicalPayload(manifest)));
-    const $fetch = origin(body, new TextEncoder().encode("short"), []);
-
-    const release = await resolveRelease({}, $fetch);
-    await expect(downloadRelease(release, $fetch)).rejects.toThrow(/wrong size/);
-  });
-
-  test("refuses a manifest this build has no key for", async () => {
-    const keys = releaseSigner();
-    stub.stamp = keys.stamp;
-    const signature = keys.sign(canonicalPayload(manifestOf()));
-    const body = document(manifestOf(), signature, ARTIFACT, "rotated-out");
-    await expect(resolveRelease({}, origin(body, payload, []))).rejects.toThrow(
+  test.each<[string, () => typeof fetch, RegExp]>([
+    [
+      "a manifest this build has no key for",
+      () => origin(signed(manifestOf(), ARTIFACT, "rotated-out"), payload, []),
       /not signed by a trusted key/,
-    );
-  });
-
-  test("refuses a release the channel does not carry the payload for", async () => {
-    const keys = releaseSigner();
-    stub.stamp = keys.stamp;
-    const manifest = manifestOf({
-      artifacts: [{ name: "aireg-plan9-sparc", sha256: "c".repeat(64), size: 9 }],
-    });
-    const body = document(manifest, keys.sign(canonicalPayload(manifest)));
-    await expect(resolveRelease({}, origin(body, payload, []))).rejects.toThrow(
+    ],
+    [
+      "a release with no payload for this platform",
+      () =>
+        origin(
+          signed(
+            manifestOf({
+              artifacts: [{ name: "aireg-plan9-sparc", sha256: "c".repeat(64), size: 9 }],
+            }),
+          ),
+          payload,
+          [],
+        ),
       new RegExp(`has no ${BINARY}`),
-    );
-  });
-
-  test("refuses an adapter's release served as its own", async () => {
-    const keys = releaseSigner();
-    stub.stamp = keys.stamp;
-    const manifest = manifestOf({ adapter: "acme" });
-    const body = document(manifest, keys.sign(canonicalPayload(manifest)));
-    await expect(resolveRelease({}, origin(body, payload, []))).rejects.toThrow(
+    ],
+    [
+      "an adapter's release served as its own",
+      () => origin(signed(manifestOf({ adapter: "acme" })), payload, []),
       /offered adapter acme, not aireg/,
-    );
-  });
-});
-
-describe("with no channel to read", () => {
-  test("refuses an unstamped build rather than reach for an unsigned binary", async () => {
-    await expect(resolveRelease({}, async () => new Response())).rejects.toThrow(
+    ],
+    [
+      "any release for an unstamped build",
+      () => async () => new Response(),
       /does not update itself/,
-    );
+    ],
+  ])("refuses %s", async (_, $fetch, message) => {
+    await expect(resolveRelease({}, $fetch())).rejects.toThrow(message);
   });
 });

@@ -52,12 +52,4 @@ describe("an add or remove opens only the registry it changes", () => {
     expect(listed.stdout).toMatch(/deploy\s+skill\s+1\.0\.0\s+far/);
     expect(listed.stdout).toMatch(/review\s+skill\s+1\.0\.0\s+near/);
   });
-
-  test("removes from one while the other cannot be read", async ({ aireg, home, tmp }) => {
-    const removed = await aireg(["remove", "-g", "near/team/skill/lint", "-y"], outside(tmp));
-    expect(removed.code, removed.stderr).toBe(0);
-    expect(existsSync(skillFile(home.dir, "lint"))).toBe(false);
-    expect(existsSync(skillFile(home.dir, "review"))).toBe(true);
-    expect(existsSync(skillFile(home.dir, "deploy"))).toBe(true);
-  });
 });

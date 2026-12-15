@@ -41,10 +41,6 @@ function target(platform: ReleasePlatform): Target {
 /** One per release platform, so a platform aireg can download is one it builds. */
 export const TARGETS: readonly Target[] = RELEASE_PLATFORMS.map(target);
 
-export function findTarget(os: string, arch: string): Target | undefined {
-  return TARGETS.find((entry) => entry.os === os && entry.arch === arch);
-}
-
 export function hostTarget(
   platform: string = process.platform,
   arch: string = process.arch,

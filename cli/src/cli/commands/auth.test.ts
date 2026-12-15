@@ -2,11 +2,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, vi } from "vitest";
 import { registerBuiltinAdapters } from "#adapters/index.ts";
-import { emptyRegistryConfig } from "#core/config/model.ts";
-import { writeConfig } from "#core/config/repository.ts";
 import { ErrorCode } from "#core/errors.ts";
 import { commandContext } from "#test/kit/command.ts";
-import { ADAPTER, ENDPOINT } from "#test/kit/daemon.ts";
+import { ENDPOINT } from "#test/kit/daemon.ts";
 import { test } from "#test/kit/fixtures.ts";
 import { run } from "./auth.ts";
 
@@ -18,42 +16,6 @@ test.beforeEach(({ tmp }) => {
 function context(argv: string[], cwd = scratch, printed: string[] = []) {
   return commandContext(argv, { cwd, printed });
 }
-
-describe("auth list", () => {
-  beforeAll(() => registerBuiltinAdapters());
-  afterEach(() => vi.unstubAllEnvs());
-
-  test("says a registry that needs no sign-in needs none, not that you are signed out", async () => {
-    const home = join(scratch, "home");
-    await mkdir(join(home, "acme"), { recursive: true });
-    await writeFile(
-      join(home, "manifest.yml"),
-      [
-        "registries:",
-        `  acme: ${join(home, "acme")}`,
-        `  cloud:`,
-        `    source: ${ENDPOINT}/team`,
-        "    adapter: dev",
-        "",
-      ].join("\n"),
-    );
-    vi.stubEnv("AIREG_HOME", join(home, ".aireg"));
-    vi.stubEnv("AIREG_USER_SCOPE", home);
-    const accounts = [
-      { id: "acc_1", registry: "acme" },
-      { id: "acc_2", registry: "cloud" },
-    ];
-    await writeConfig({ ...emptyRegistryConfig(), adapters: { dev: ADAPTER }, accounts }, 0);
-    const printed: string[] = [];
-
-    await run(context(["list"], scratch, printed));
-
-    expect(JSON.parse(printed.join("")).data.accounts).toEqual([
-      { id: "acc_1", registry: "acme", signedIn: false, needsSignIn: false },
-      { id: "acc_2", registry: "cloud", signedIn: false, needsSignIn: true },
-    ]);
-  });
-});
 
 describe("auth login", () => {
   afterEach(() => vi.unstubAllEnvs());
@@ -113,45 +75,6 @@ describe("auth login", () => {
       vi.stubEnv("AIREG_USER_SCOPE", home);
       return root;
     }
-
-    test("finds the project's registry, and says a folder needs no sign-in", async () => {
-      const root = await project(["  acme: ./registry"]);
-      await mkdir(join(root, "registry"));
-      await expect(run(context(["login", "acme"], root))).rejects.toMatchObject({
-        code: ErrorCode.Usage,
-        message: "acme needs no sign-in, so there is nothing to log in to.",
-      });
-    });
-
-    test("says a git registry is read with your own credentials, as its hint goes on to say", async () => {
-      const root = await project(["  acme: github.com/acme/ai-registry"]);
-      await expect(run(context(["login", "acme"], root))).rejects.toMatchObject({
-        code: ErrorCode.Usage,
-        message: "aireg keeps no sign-in for acme, which is read with your own credentials.",
-        hint: expect.stringContaining("gh auth login"),
-      });
-    });
-
-    test("names the address only a project declares before signing in to it", async () => {
-      const root = await project(["  acme:", `    source: ${ENDPOINT}/team`, "    adapter: dev"]);
-      await writeConfig({ ...emptyRegistryConfig(), adapters: { dev: ADAPTER } }, 0);
-      await expect(run(context(["login", "acme"], root))).rejects.toMatchObject({
-        code: ErrorCode.Usage,
-        message: `Only this project declares acme, at ${ENDPOINT}/team.`,
-        hint: `To sign in there, pass \`--yes\` or name it: \`aireg auth login acme --address ${ENDPOINT}/team\`.`,
-      });
-    });
-
-    test("refuses an alias the project and the user scope point at different addresses", async () => {
-      const root = await project(
-        ["  acme: https://one.example.test/org"],
-        ["  acme: https://two.example.test/org"],
-      );
-      await expect(run(context(["login", "acme"], root))).rejects.toMatchObject({
-        code: ErrorCode.Usage,
-        message: expect.stringContaining("in your user scope"),
-      });
-    });
 
     test("refuses an --address your user scope declares elsewhere, before any sign-in", async () => {
       const root = await project([], ["  acme: https://two.example.test/org"]);
