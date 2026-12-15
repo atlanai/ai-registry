@@ -94,6 +94,8 @@ Everything `@atlanai/aireg` exports is the contract, and every export carries it
 | `ready` | The prerequisites it needs on this machine, which `aireg doctor` reports. |
 | `connect` | Opens a `SourceHandle` for one registry: `resolve`, `fetch` and `close`, and `publish`, `unpublish` and `localRoot` where it has them. |
 
+`connect` takes a `SourceContext`: the registry's address and config, its credential, a cancel signal, request limits, a cache folder, and `userAgent`, the `User-Agent` aireg sends on its own requests, such as `aireg/0.2.0 (darwin; arm64) node/24.11.0`. An adapter that makes HTTP requests sends it, alone or after a product token of its own such as `acme-adapter/1.4.0 aireg/0.2.0 (darwin; arm64) node/24.11.0`, so a registry sees every client the same way. An older aireg leaves it out.
+
 A failure is an `AdapterError` with one of six `Failure` classes, which decide whether aireg retries it and what it tells the person. `assertAdapterCompliance` checks an adapter against a registry it can read.
 
 The package also exports what the built-in adapters use: readers and writers for a registry laid out as the [file spec](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md) (`resolveFromRoot`, `openFolderRegistry`, `readIndex`, `readVersions`, `mergedIndex`, `mergedVersions`), envelope and digest helpers (`buildEnvelope`, `describeFile`, `contentDigest`, `sha256`), RFC 9457 problem helpers for an adapter that speaks HTTP (`readProblem`, `failureFromStatus`, `retryAfterMs`), SemVer ordering, and the text helpers aireg's messages are written with.

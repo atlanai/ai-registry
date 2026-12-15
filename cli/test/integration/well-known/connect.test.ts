@@ -31,3 +31,23 @@ test("stops reading an index once it passes the size limit", async () => {
     await new Promise((done) => server.close(done));
   }
 }, 15_000);
+
+test("sends the User-Agent aireg hands the adapter", async () => {
+  const agents: (string | undefined)[] = [];
+  const server = createServer((request, response) => {
+    agents.push(request.headers["user-agent"]);
+    response.writeHead(404).end();
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  try {
+    const location = `http://localhost:${port}`;
+    const context = sourceContext({ registry: "site", location, config: {}, key: "sha256:k" });
+    const handle = await adapter.connect({ ...context, userAgent: "aireg/1.2.3 (linux; x64)" });
+    await expect(handle.resolve([])).rejects.toThrow(/has no Agent Skills index/);
+    expect(agents.length).toBeGreaterThan(0);
+    expect(new Set(agents)).toEqual(new Set(["aireg/1.2.3 (linux; x64)"]));
+  } finally {
+    await new Promise((done) => server.close(done));
+  }
+});

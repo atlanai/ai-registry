@@ -28,6 +28,7 @@ import { bindAdapter } from "#core/hook/bind.ts";
 import { aKind, KIND_SPECS } from "#core/kinds.ts";
 import { withLease } from "#core/lease/lease.ts";
 import { adapterCacheDir, ensureHome } from "#core/store/paths.ts";
+import { userAgent } from "#core/user-agent.ts";
 import { type SourceConfig, sourceKey } from "./identity.ts";
 import { adapterFor, limitsFor } from "./load.ts";
 
@@ -45,9 +46,12 @@ export interface DeclaredSource {
 }
 
 /** What the host does for an adapter: a cache folder and one writer per key, across processes. */
-export function hostServices(id: string): Pick<SourceContext, "limits" | "cacheDir" | "exclusive"> {
+export function hostServices(
+  id: string,
+): Pick<SourceContext, "limits" | "cacheDir" | "exclusive" | "userAgent"> {
   return {
     limits: limitsFor(id),
+    userAgent: userAgent(),
     cacheDir: () => {
       ensureHome();
       return adapterCacheDir(id);
