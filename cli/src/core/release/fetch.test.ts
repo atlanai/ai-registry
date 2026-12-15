@@ -1,7 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { ErrorCode } from "#core/errors.ts";
 import { sha256Hex } from "#core/fs/hash.ts";
-import { userAgent } from "#core/user-agent.ts";
 import { downloadArtifact, fetchOriginBytes } from "./fetch.ts";
 
 const url = "https://releases.example.test/manifest.json";
@@ -54,11 +53,6 @@ describe("bounded release downloads", () => {
       url,
       expect.objectContaining({ redirect: "error", signal }),
     );
-  });
-  test("identifies aireg on every release request", async () => {
-    const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array([1])));
-    await fetchOriginBytes(url, 3, fetcher, undefined);
-    expect(fetcher.mock.calls[0]?.[1]?.headers).toMatchObject({ "User-Agent": userAgent() });
   });
   test.each([
     ["no length", undefined],

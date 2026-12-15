@@ -43,10 +43,12 @@ test("sends the User-Agent aireg hands the adapter", async () => {
   try {
     const location = `http://localhost:${port}`;
     const context = sourceContext({ registry: "site", location, config: {}, key: "sha256:k" });
-    const handle = await adapter.connect({ ...context, userAgent: "aireg/1.2.3 (linux; x64)" });
+    const handle = await adapter.connect({
+      ...context,
+      userAgent: "aireg/1.2.3 (linux 6.8.0; x64) node/24.11.0",
+    });
     await expect(handle.resolve([])).rejects.toThrow(/has no Agent Skills index/);
-    expect(agents.length).toBeGreaterThan(0);
-    expect(new Set(agents)).toEqual(new Set(["aireg/1.2.3 (linux; x64)"]));
+    expect(new Set(agents)).toEqual(new Set(["aireg/1.2.3 (linux 6.8.0; x64) node/24.11.0"]));
   } finally {
     await new Promise((done) => server.close(done));
   }

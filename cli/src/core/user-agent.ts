@@ -4,8 +4,7 @@ import { VERSION } from "#core/version.ts";
 
 /**
  * The User-Agent aireg sends on its own requests, as RFC 9110 product tokens:
- * `aireg/<version> (<os> <os version>; <arch>) <runtime>/<version>`. Platform and runtime only,
- * never who or where.
+ * `aireg/<version> (<os> <os version>; <arch>) <runtime>/<version>`.
  */
 export function userAgent(
   version = VERSION,

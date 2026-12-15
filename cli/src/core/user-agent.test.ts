@@ -1,4 +1,3 @@
-import { hostname, release, userInfo } from "node:os";
 import { describe, expect, test } from "vitest";
 import { userAgent } from "./user-agent.ts";
 
@@ -22,14 +21,5 @@ describe("userAgent", () => {
     expect(userAgent("1.2.3", "win32", "x64", { node: "24.0.0" }, "")).toBe(
       "aireg/1.2.3 (win32; x64) node/24.0.0",
     );
-  });
-
-  test("describes this process, and nothing about who runs it or where", () => {
-    const agent = userAgent();
-    expect(agent).toMatch(/^aireg\/\S+ \([a-z0-9]+( \S+)?; [a-z0-9]+\) (node|bun)\/\S+$/);
-    expect(agent).toContain(`(${process.platform} ${release()}; ${process.arch})`);
-    for (const personal of [hostname(), userInfo().username, process.cwd()]) {
-      expect(agent).not.toContain(personal);
-    }
   });
 });

@@ -9,7 +9,6 @@ import { type SignInPrompt, signInWithOAuth } from "./oauth.ts";
 interface Stub {
   issuer: string;
   exchanged: URLSearchParams[];
-  /** The User-Agent of each request aireg itself sent, by path. */
   agents: [string, string | undefined][];
   close(): Promise<void>;
 }
