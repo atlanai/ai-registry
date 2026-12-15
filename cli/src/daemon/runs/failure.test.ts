@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { EMPTY_RUN_COUNTS, type RunRecord } from "#core/run/model.ts";
-import { dueAt } from "./failure.ts";
+import { dueAt, type PastRun } from "./failure.ts";
 
 const WATCH = { schedule: { every: 60, enabled: true } } as Parameters<typeof dueAt>[0];
 
@@ -38,5 +38,54 @@ describe("dueAt", () => {
 
   test("never leaves a job alone past the ceiling", () => {
     expect(dueAt(WATCH, repeatedHistory(40))).toBe(30 * 60_000);
+  });
+});
+
+/** Newest first, as the store lists them: each run changed one item and left the lock at `digest`. */
+function lockHistory(digests: readonly string[]): PastRun[] {
+  return digests.map((lockDigest, index) => ({
+    ...run({ id: `run_${index}`, counts: { ...EMPTY_RUN_COUNTS, examined: 1, changed: 1 } }),
+    lockDigest,
+  }));
+}
+
+describe("dueAt for a job that keeps changing its lock", () => {
+  test("backs off a job flipping between two states, though every run changed something", () => {
+    expect(dueAt(WATCH, lockHistory(["a", "b", "a"]))).toBe(120_000);
+    expect(dueAt(WATCH, lockHistory(["b", "a", "b", "a"]))).toBe(240_000);
+    expect(dueAt(WATCH, lockHistory(["a", "b", "a", "b", "a", "b", "a", "b"]))).toBe(30 * 60_000);
+  });
+
+  test("backs off a longer cycle too", () => {
+    expect(dueAt(WATCH, lockHistory(["a", "c", "b", "a", "c", "b"]))).toBe(480_000);
+  });
+
+  test("keeps the plain interval while each run reaches a new state", () => {
+    expect(dueAt(WATCH, lockHistory(["d", "c", "b", "a"]))).toBe(60_000);
+  });
+
+  test("keeps the plain interval for a job whose changes never touch the lock", () => {
+    expect(dueAt(WATCH, lockHistory(["a", "a", "a", "a"]))).toBe(60_000);
+  });
+
+  test("keeps the plain interval once the job leaves the cycle", () => {
+    expect(dueAt(WATCH, lockHistory(["c", "a", "b", "a", "b"]))).toBe(60_000);
+  });
+
+  test("starts again after an edit to the job", () => {
+    const history = lockHistory(["a", "b", "a", "b"]);
+    history[0] = { ...(history[0] as PastRun), configRevision: 2 };
+    expect(dueAt(WATCH, history)).toBe(60_000);
+  });
+
+  test("starts again after a run a person asked for", () => {
+    const history = lockHistory(["a", "b", "a", "b"]);
+    history[0] = { ...(history[0] as PastRun), trigger: "manual" };
+    expect(dueAt(WATCH, history)).toBe(60_000);
+  });
+
+  test("backs off a steady job that is going round", () => {
+    expect(dueAt(WATCH, lockHistory(["b", "a", "b", "a"]), true)).toBe(240_000);
+    expect(dueAt(WATCH, lockHistory(["d", "c", "b", "a"]), true)).toBe(60_000);
   });
 });

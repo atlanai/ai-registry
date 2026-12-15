@@ -40,6 +40,7 @@ function storeReturning(
       return active.filter((run) => run.state === state);
     },
     forgetJobs: () => 0,
+    scheduling: () => new Map(),
   } as unknown as RunStore;
 }
 

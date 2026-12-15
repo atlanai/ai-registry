@@ -6,7 +6,14 @@ import { nullLogger } from "#core/log/logger.ts";
 import type { Logger } from "#core/log/model.ts";
 import { ACTIVE_RUN_STATES, isActive, type RunTrigger } from "#core/run/model.ts";
 import { MAX_PAGE_SIZE, type RunStore } from "#core/run/store.ts";
-import { dueAt, isFailing, QUIET_LOOKBACK, retryBackoff, watchDueAt } from "./failure.ts";
+import {
+  dueAt,
+  isFailing,
+  QUIET_LOOKBACK,
+  retryBackoff,
+  watchDueAt,
+  withScheduling,
+} from "./failure.ts";
 import type { SyncRunner } from "./runner.ts";
 import { JobWatcher, type JobWatcherOptions, MAX_WAIT_MS } from "./watcher.ts";
 
@@ -165,7 +172,10 @@ export class JobScheduler {
     now: number,
   ): { at: number; trigger: RunTrigger; selfStarted?: boolean } | undefined {
     if ((this.#deferred.get(job.id)?.nextAttemptAtMs ?? 0) > now) return undefined;
-    const recent = this.#runs.list({ jobId: job.id, limit: QUIET_LOOKBACK });
+    const recent = withScheduling(
+      this.#runs,
+      this.#runs.list({ jobId: job.id, limit: QUIET_LOOKBACK }),
+    );
     const latest = recent.at(0);
     if (latest !== undefined && this.#began.get(job.id)?.runId !== latest.id) {
       // From its own record, since a full cap can keep this from seeing it for a while.

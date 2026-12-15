@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { resolveAccount } from "#accounts/service.ts";
+import { sha256 } from "#adapter/spec/canonical.ts";
 import { quoted } from "#adapter/text.ts";
 import { stopGit } from "#adapters/git/api.ts";
 import { expandSteps, orderSteps } from "#core/config/jobs.ts";
 import { type Account, isScopeStep, type Job, type RegistryConfig } from "#core/config/model.ts";
 import { readConfig } from "#core/config/repository.ts";
+import { isMissing } from "#core/fs/path.ts";
 import type { StepContribution, StepRunResult } from "#core/host/extend.ts";
 import { stepContribution, stepOn } from "#core/host/load.ts";
 import { nullLogger } from "#core/log/logger.ts";
@@ -26,8 +29,10 @@ import type { SyncOperation } from "#core/sync/policy.ts";
 import { settledWithin } from "#core/wait.ts";
 import { extensionHost } from "#daemon/extension-host.ts";
 import { noJob, noJobAccount, runningAlready } from "#daemon/rpc/errors.ts";
+import { scopeRoots } from "#engine/scope/locate.ts";
 import type { SyncExecutionHooks } from "#engine/sync/decide.ts";
 import { executeSync } from "#engine/sync/execute.ts";
+import { syncOptions } from "#engine/sync/inspect.ts";
 import type { RunScope } from "#engine/sync/narrow.ts";
 import { type ScopeWork, workOf } from "#engine/sync/work.ts";
 import { CANCELED, classifyFailure, SHUTDOWN, TIMED_OUT } from "./failure.ts";
@@ -214,6 +219,7 @@ export class SyncRunner {
         finishedAtMs: settled,
         ...(result.errorCode === undefined ? {} : { errorCode: result.errorCode }),
         ...(result.retryable === undefined ? {} : { retryable: result.retryable }),
+        ...(result.lockDigest === undefined ? {} : { lockDigest: result.lockDigest }),
       });
       log.info("run finished", { state: result.state, durationMs: settled - startedAtMs });
       this.#emitLast(run.id);
@@ -234,7 +240,7 @@ export class SyncRunner {
     { run, job, account, refs, overrides }: RunRequest,
     signal: AbortSignal,
     tally: Tally,
-  ): Promise<StepRunResult> {
+  ): Promise<StepRunResult & { lockDigest?: string }> {
     const hooks = this.#hooks(run.id, tally);
     const ordered = orderSteps(expandSteps(job.steps));
     if ("cycle" in ordered) {
@@ -294,11 +300,14 @@ export class SyncRunner {
       }
     }
 
+    // A job with no scope would read the user scope's lock, which another job moves.
+    const lockDigest = work.steps.length > 0 ? await lockDigestOf(work) : undefined;
     return {
       counts,
       state,
       ...(errorCode === undefined ? {} : { errorCode }),
       ...(retryable === undefined ? {} : { retryable }),
+      ...(lockDigest === undefined ? {} : { lockDigest }),
     };
   }
 
@@ -378,6 +387,22 @@ export async function stepHandler(
 ): Promise<StepContribution | undefined> {
   const resolved = await resolveAccount(account, { scope, cwd: root });
   return stepOn(resolved.adapter, kind) ?? (await stepContribution(kind));
+}
+
+/** What the run left installed, so the scheduler can tell a job going round from one getting on. */
+async function lockDigestOf(work: ScopeWork): Promise<string | undefined> {
+  try {
+    const { lock } = scopeRoots(syncOptions(work, undefined), work.root);
+    return sha256(
+      await readFile(lock, "utf8").catch((error: unknown) => {
+        if (isMissing(error)) return "";
+        throw error;
+      }),
+    );
+  } catch {
+    // Unknown is never a cycle, so the job keeps its plain interval.
+    return undefined;
+  }
 }
 
 /** Leaves out the made-up id, so the same request made twice is recognized as one. */

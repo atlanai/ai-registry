@@ -1,21 +1,29 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import type { Account } from "#core/config/model.ts";
+import { roots, userScopeDir } from "#core/store/paths.ts";
+import type { ExecuteSyncOptions } from "#engine/sync/execute.ts";
 import { jobOfWork, type ScopeWork } from "#engine/sync/work.ts";
 import { homeTest as test } from "#test/kit/fixtures.ts";
+import { dueAt, withScheduling } from "./failure.ts";
 import { SyncRunner } from "./runner.ts";
 import { SqliteRunStore } from "./store.ts";
 
 const sync = vi.hoisted(() => ({
   waiting: [] as (() => void)[],
   calls: 0,
+  /** Stands in for the work a run does, before it waits to be released. */
+  work: undefined as ((options: ExecuteSyncOptions) => Promise<void>) | undefined,
   release() {
     for (const resolve of this.waiting.splice(0)) resolve();
   },
 }));
 
 vi.mock("#engine/sync/execute.ts", () => ({
-  executeSync: async () => {
+  executeSync: async (options: ExecuteSyncOptions) => {
     sync.calls += 1;
+    await sync.work?.(options);
     await new Promise<void>((resolve) => sync.waiting.push(resolve));
     return {
       counts: { examined: 0, changed: 0, skipped: 0, attention: 0, failed: 0 },
@@ -45,6 +53,7 @@ beforeEach(async () => {
   store = await SqliteRunStore.open(":memory:");
   runner = new SyncRunner(store, () => {});
   sync.calls = 0;
+  sync.work = undefined;
 });
 
 afterEach(async () => {
@@ -82,5 +91,29 @@ describe("a run whose work ignores its abort", () => {
     const again = oneOff();
     const next = await runner.start(again.id, "sync", "manual", { ephemeral: again.target });
     expect(next.id).not.toBe(run.id);
+  });
+});
+
+describe("a scheduled job that puts its lock back as it was", () => {
+  test("waits longer than its interval, though every run changed something", async () => {
+    const lock = roots("user", userScopeDir()).lock;
+    await mkdir(dirname(lock), { recursive: true });
+    const job = oneOff(userScopeDir());
+    for (const text of ["one: 1\n", "two: 2\n", "one: 1\n"]) {
+      sync.work = async ({ hooks }) => {
+        await writeFile(lock, text);
+        hooks.item("skill:a", "pull", { outcome: "changed", operation: "pull" });
+      };
+      const run = await runner.start(job.id, "sync", "schedule", { ephemeral: job.target });
+      await vi.waitFor(() => expect(sync.waiting).toHaveLength(1));
+      sync.release();
+      await vi.waitFor(() => expect(store.get(run.id)?.state).toBe("succeeded"));
+    }
+
+    const history = withScheduling(store, store.list({ accountId: account.id }));
+    expect(history.map((run) => run.counts.changed)).toEqual([1, 1, 1]);
+    const settled = history[0]?.finishedAtMs as number;
+    const every = job.target.job.schedule.every * 1_000;
+    expect(dueAt(job.target.job, history, false, settled) - settled).toBe(2 * every);
   });
 });
