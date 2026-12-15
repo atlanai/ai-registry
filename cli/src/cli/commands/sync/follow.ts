@@ -62,7 +62,7 @@ export interface Followed {
   warnings: string[];
 }
 
-export function runSummary(
+function runSummary(
   counts: RunRecord["counts"],
   prefix: string,
   named: string | undefined,

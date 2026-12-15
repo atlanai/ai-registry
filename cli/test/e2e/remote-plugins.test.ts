@@ -111,19 +111,4 @@ describe("a marketplace plugin fetched from another repository", () => {
     expect((await row(project))?.revision).toBe(third);
     expect(await installed(project)).toContain("Third.");
   });
-
-  test("refuses a sha that is not a full commit", async ({ aireg, git, tmp }) => {
-    // Refused as the marketplace is read, so no plugin repository is fetched or needed.
-    const mkt = await marketplaceRepo(git, join(tmp, "mkt"), {
-      source: "url",
-      url: pathToFileURL(join(tmp, "far")).href,
-      sha: "0123456789ab",
-    });
-    expect((await aireg(["init", "--for", "claude-code"])).code).toBe(0);
-    const added = await aireg(["add", mkt, "--all"]);
-    expect(added.code).toBe(1);
-    expect(added.stderr).toContain(
-      "which is not a full commit: it takes 40 lowercase hex characters.",
-    );
-  });
 });

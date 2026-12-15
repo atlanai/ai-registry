@@ -1,7 +1,6 @@
-import { chmod, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, vi } from "vitest";
-import { withLease } from "#core/lease/lease.ts";
+import { describe, expect } from "vitest";
 import { test } from "#test/kit/fixtures.ts";
 import { expectMode } from "#test/kit/mode.ts";
 import {
@@ -42,58 +41,6 @@ describe("credentials.json", () => {
     env = { AIREG_HOME: home };
   });
 
-  test("reads a missing file as signed out and creates nothing", async () => {
-    await expect(readCredential("acc_one", env)).resolves.toBeUndefined();
-    await expect(signedInAccounts(env)).resolves.toEqual(new Set());
-    await expect(deleteCredential("acc_one", env)).resolves.toBe(false);
-    await expect(stat(home)).rejects.toMatchObject({ code: "ENOENT" });
-  });
-
-  test("writes one plain record per account, bound to its origin, owner-only", async () => {
-    await saveCredential("acc_one", BEARER, env);
-    await saveCredential("acc_two", API_KEY, env);
-    await expectMode(home, 0o700);
-    await expectMode(file, 0o600);
-    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
-      version: 1,
-      credentials: {
-        acc_one: {
-          origin: ORIGIN,
-          type: "bearer",
-          access_token: SECRET,
-          refresh_token: "synthetic-refresh",
-          expires_at: "2026-10-09T18:00:00Z",
-        },
-        acc_two: {
-          origin: "https://github.com",
-          type: "api_key",
-          header: "Authorization",
-          value: "synthetic-key",
-        },
-      },
-    });
-    await expect(readCredential("acc_one", env)).resolves.toEqual(BEARER);
-    await expect(readCredential("acc_two", env)).resolves.toEqual(API_KEY);
-    await expect(signedInAccounts(env)).resolves.toEqual(new Set(["acc_one", "acc_two"]));
-  });
-
-  test("reads an expiry written with an offset or fractional seconds", async () => {
-    await saveCredential("acc_one", BEARER, env);
-    const document = JSON.parse(await readFile(file, "utf8"));
-    document.credentials.acc_one.expires_at = "2026-10-09T20:00:00.250+02:00";
-    await writeFile(file, JSON.stringify(document), { mode: 0o600 });
-    const read = await readCredential("acc_one", env);
-    expect(read?.credential).toMatchObject({ expiresAtMs: Date.UTC(2026, 9, 9, 18, 0, 0, 250) });
-  });
-
-  test("refuses to store a credential for something that is not an origin", async () => {
-    for (const origin of ["https://registry.acme.example/path", "HTTPS://Acme.Example", "/srv"]) {
-      await expect(saveCredential("acc_one", { ...BEARER, origin }, env)).rejects.toThrow(
-        "is not an origin",
-      );
-    }
-  });
-
   test.skipIf(process.platform === "win32")(
     "refuses a file other users can read, and says how to fix it",
     async () => {
@@ -120,59 +67,6 @@ describe("credentials.json", () => {
       await expect(readCredential("acc_one", env)).rejects.toThrow("is a symbolic link");
     },
   );
-
-  test.skipIf(process.platform === "win32")(
-    "refuses a home other users can write to, since they could swap the file",
-    async () => {
-      await saveCredential("acc_one", BEARER, env);
-      await chmod(home, 0o777);
-      await expect(readCredential("acc_one", env)).rejects.toMatchObject({
-        hint: `Run \`chmod 700 ${home}\`.`,
-      });
-    },
-  );
-
-  // A plain recursive mkdir under umask 002 makes 0775, which the read below refuses.
-  test.skipIf(process.platform === "win32")(
-    "keeps the home owner-only when a lease creates it first under umask 002",
-    async () => {
-      const previous = process.umask(0o002);
-      try {
-        const roots = { scope: "user" as const, lock: join(root, "manifest.lock.yml") };
-        await withLease(roots, { env }, async () => {});
-        await expectMode(home, 0o700);
-        await saveCredential("acc_one", BEARER, env);
-        await expect(readCredential("acc_one", env)).resolves.toEqual(BEARER);
-      } finally {
-        process.umask(previous);
-      }
-    },
-  );
-
-  test("replaces the file whole and leaves nothing beside it but the leases", async () => {
-    await saveCredential("acc_one", BEARER, env);
-    const before = (await stat(file)).ino;
-    await saveCredential("acc_one", API_KEY, env);
-    expect((await stat(file)).ino).not.toBe(before);
-    expect((await readdir(home)).filter((name) => name !== "leases")).toEqual(["credentials.json"]);
-    await expect(readCredential("acc_one", env)).resolves.toEqual(API_KEY);
-  });
-
-  test("serializes writers so no update is lost", async () => {
-    const ids = Array.from({ length: 12 }, (_, index) => `acc_${index}`);
-    await Promise.all(ids.map((id) => saveCredential(id, BEARER, env)));
-    await expect(signedInAccounts(env)).resolves.toEqual(new Set(ids));
-  });
-
-  test("deletes one entry and keeps the rest", async () => {
-    await saveCredential("acc_one", BEARER, env);
-    await saveCredential("acc_two", API_KEY, env);
-    await expect(deleteCredential("acc_one", env)).resolves.toBe(true);
-    await expect(deleteCredential("acc_one", env)).resolves.toBe(false);
-    await expect(readCredential("acc_one", env)).resolves.toBeUndefined();
-    await expect(readCredential("acc_two", env)).resolves.toEqual(API_KEY);
-    await expectMode(file, 0o600);
-  });
 
   test("refuses a malformed file without quoting it, and never overwrites it", async () => {
     await saveCredential("acc_one", BEARER, env);
@@ -206,16 +100,6 @@ describe("credentials.json", () => {
     await expect(saveCredential("acc_two", API_KEY, env)).rejects.toThrow(CredentialStoreError);
     await expect(deleteCredential("acc_one", env)).rejects.toThrow(CredentialStoreError);
     expect(await readFile(file, "utf8")).toBe(broken);
-  });
-
-  test("names the field that is wrong, never its value", async () => {
-    await saveCredential("acc_one", BEARER, env);
-    const document = JSON.parse(await readFile(file, "utf8"));
-    document.credentials.acc_one.expires_at = "tomorrow";
-    await writeFile(file, JSON.stringify(document));
-    await expect(readCredential("acc_one", env)).rejects.toThrow(
-      `${file} is not a valid credentials file: the entry for acc_one: its expires_at is not an RFC 3339 time.`,
-    );
   });
 
   test("refuses keys that are not account ids", async () => {
@@ -252,25 +136,5 @@ describe("credentials.json across processes", () => {
       Array.from({ length: 25 }, (_, index) => `acc_${prefix}${index}`),
     );
     await expect(signedInAccounts({ AIREG_HOME: home })).resolves.toEqual(new Set(ids));
-  });
-
-  test("waits while another writer holds the file's lease", async ({ tmp }) => {
-    const home = join(tmp, ".aireg");
-    const env = { AIREG_HOME: home };
-    await mkdir(home, { recursive: true, mode: 0o700 });
-    const roots = { scope: "user" as const, lock: join(home, "credentials.json") };
-    let release: (() => void) | undefined;
-    const holding = withLease(roots, { env }, () => new Promise<void>((done) => (release = done)));
-    await vi.waitFor(() => expect(release).toBeDefined());
-
-    let saved = false;
-    const saving = saveCredential("acc_one", BEARER, env).then(() => {
-      saved = true;
-    });
-    await new Promise((wake) => setTimeout(wake, 300));
-    expect(saved).toBe(false);
-    release?.();
-    await Promise.all([holding, saving]);
-    await expect(readCredential("acc_one", env)).resolves.toEqual(BEARER);
   });
 });

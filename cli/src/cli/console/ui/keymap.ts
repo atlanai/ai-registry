@@ -4,7 +4,7 @@ import type { HintKey } from "#core/host/panel.ts";
 
 export type Footer = BuiltInView | "panel";
 
-export interface KeyBinding {
+interface KeyBinding {
   /** `global` keys answer on every view, before the view's own. */
   scope: "global" | readonly BuiltInView[];
   matches(input: string, key: Key, state: ConsoleState): boolean;
@@ -21,7 +21,7 @@ const RELOAD: HintKey = { key: "g", label: "reload" };
 const QUIT: HintKey = { key: "q", label: "quit" };
 
 /** Overlays and the filter name their own keys in what they draw. */
-export const KEYMAP = {
+const KEYMAP = {
   move: {
     scope: "global",
     matches: (input, key) => moveDelta(input, key) !== 0,
@@ -133,7 +133,7 @@ export const KEYMAP = {
   },
 } as const satisfies Record<string, KeyBinding>;
 
-export type KeyCommand = keyof typeof KEYMAP;
+type KeyCommand = keyof typeof KEYMAP;
 
 export type GlobalCommand = {
   [C in KeyCommand]: (typeof KEYMAP)[C]["scope"] extends "global" ? C : never;

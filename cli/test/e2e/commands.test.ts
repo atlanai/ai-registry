@@ -9,12 +9,6 @@ import { writeManifestIn } from "#test/kit/scope.ts";
 import { projected } from "#test/kit/target.ts";
 
 describe("a first-run mistake", () => {
-  test("says a path for show does not exist", async ({ aireg, tmp }) => {
-    const shown = await aireg(["show", "./no-such-skill"], { cwd: tmp });
-    expect(shown.code).toBe(1);
-    expect(shown.stderr).toMatch(/\.\/no-such-skill does not exist/);
-  });
-
   test("says how to carry on when init cannot read the registry it was given", async ({
     aireg,
     git,

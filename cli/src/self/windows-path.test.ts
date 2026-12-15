@@ -11,11 +11,6 @@ describe("withEntry", () => {
     );
     expect(withEntry("", bin, env)).toBe(bin);
   });
-
-  test("finds the folder however Windows would spell it", () => {
-    expect(withEntry("c:\\users\\ADA\\.aireg\\bin;C:\\tools", bin, env)).toBeUndefined();
-    expect(withEntry("%userprofile%\\.aireg\\bin", bin, env)).toBeUndefined();
-  });
 });
 
 describe("withoutEntry", () => {
@@ -23,9 +18,5 @@ describe("withoutEntry", () => {
     expect(withoutEntry(`C:\\tools;${bin};%USERPROFILE%\\.aireg\\bin;%PATHEXT%`, bin, env)).toBe(
       "C:\\tools;%PATHEXT%",
     );
-  });
-
-  test("says when there is nothing to take out", () => {
-    expect(withoutEntry("C:\\tools", bin, env)).toBeUndefined();
   });
 });

@@ -123,7 +123,7 @@ async function terminate(pid: number): Promise<void> {
 }
 
 /** All a daemon dying on startup leaves; appended so the daemon can trim it in place. */
-export function stderrCapture(): number | "ignore" {
+function stderrCapture(): number | "ignore" {
   try {
     const path = logPath(ensureHome(), DAEMON_STDERR_FILE);
     mkdirSync(dirname(path), { recursive: true });
@@ -174,7 +174,7 @@ function waitFor(version: string, timeoutMs: number): Promise<boolean> {
 }
 
 /** One command's floor-check skip and `AIREG_TOKEN_<NAME>` must not reach later daemon jobs. */
-export function daemonEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+function daemonEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const { [envName("SKIP_MIN_UPDATE")]: _skip, ...rest } = withoutTokens(env);
   return rest;
 }

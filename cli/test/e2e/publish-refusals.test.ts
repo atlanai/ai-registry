@@ -103,24 +103,21 @@ describe("a refused publish", () => {
     await rm(join(version, "scripts"));
   });
 
-  test("refuses a symlinked folder with a hint that runs as printed", async ({ aireg }) => {
-    await mkdir(join(work, "real", "pointed"), { recursive: true });
-    await writeFile(join(work, "real", "pointed", "SKILL.md"), skillBody("pointed"));
-    await symlink(join(work, "real", "pointed"), join(work, "skills", "pointed"));
-
-    const send = ["publish", "skills/pointed", "--to", "team/platform", "--dry-run"];
-    const refused = await aireg(send, { cwd: work });
-    expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain("pointed is a symlink; an artifact holds regular files only.");
-    const hint = refused.stderr.match(/`aireg (publish [^`]+)`/);
-    expect(hint, refused.stderr).not.toBeNull();
-    // Read it as a shell would: Windows paths come single-quoted for their backslashes.
-    const words = (hint as RegExpMatchArray)[1]?.match(/'[^']*'|\S+/g) ?? [];
-    const again = await aireg(
-      words.map((word) => (word.startsWith("'") ? word.slice(1, -1) : word)),
-      { cwd: work },
-    );
-    expect(again.code, again.stderr).toBe(0);
-    expect(existsSync(join(registryRoot, "artifacts", "platform", "skill", "pointed"))).toBe(false);
+  test("refuses two folders of one skill name in one call, and publishes nothing", async ({
+    aireg,
+  }) => {
+    for (const [folder, body] of [
+      ["one", "Use pdftotext.\n"],
+      ["two", "Use pdftk.\n"],
+    ] as const) {
+      await mkdir(join(work, "pdf", folder), { recursive: true });
+      await writeFile(join(work, "pdf", folder, "SKILL.md"), skillBody("pdf", "pdf", body));
+    }
+    const sent = await aireg(["publish", "pdf/one", "pdf/two", "--to", "team/platform", "--yes"], {
+      cwd: work,
+    });
+    expect(sent.code).not.toBe(0);
+    expect(sent.stderr).toMatch(/one and .*two are both skill pdf/);
+    expect(existsSync(join(registryRoot, "artifacts", "platform", "skill", "pdf"))).toBe(false);
   });
 });

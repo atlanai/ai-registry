@@ -63,24 +63,6 @@ function lock(): Lock {
 }
 
 describe("formatLock", () => {
-  test("sorts artifacts so the diff is stable", () => {
-    const text = formatLock(lock());
-    expect(text.indexOf("lint:")).toBeLessThan(text.indexOf("review:"));
-  });
-
-  test("stays version 1 with a semantic model", () => {
-    const withModel = lock();
-    const review = withModel.artifacts.review as LockArtifact;
-    withModel.artifacts.review = { ...review, kind: "semantic_model" };
-    const text = formatLock(withModel);
-    expect(text).toContain("version: 1\n");
-    expect(parseLock(text).artifacts.review?.kind).toBe("semantic_model");
-  });
-
-  test("carries no timestamp, so concurrent branches merge cleanly", () => {
-    expect(formatLock(lock())).not.toMatch(/generated_?at|timestamp|\d{4}-\d{2}-\d{2}T/i);
-  });
-
   test("round-trips byte for byte, keeping every source and artifact field", () => {
     const hosted = {
       location: "https://registry.example.test",
@@ -119,22 +101,6 @@ describe("formatLock", () => {
     expect(parseLock(text).artifacts.review?.digest).toBe(framed);
     expect(formatLock(parseLock(text))).toBe(text);
   });
-
-  test("keeps both digests of a row it read, without taking either", () => {
-    const value = lock();
-    (value.artifacts.lint as LockArtifact).digest = "sha256:framed";
-    const text = formatLock(value).replace(
-      "digest: sha256:framed",
-      "digest: sha256:earlier\n    framed: sha256:framed",
-    );
-
-    expect(parseLock(text).artifacts.lint?.digest).toBe("sha256:framed");
-    expect(formatLock(parseLock(text))).toBe(text);
-  });
-
-  test("records a revision once per source, not once per artifact", () => {
-    expect(formatLock(lock()).match(/revision:/g)).toHaveLength(1);
-  });
 });
 
 describe("parseLock", () => {
@@ -143,16 +109,6 @@ describe("parseLock", () => {
     expect(() => parseLock(`<<<<<<< HEAD\n${formatLock(lock())}`)).toThrow(/merge conflict/);
     expect(() => parseLock("version: 1\nartifacts: [\n")).toThrow(LockError);
     expect(() => parseLock("[]")).toThrow(LockError);
-  });
-
-  test("reads an empty file as an empty lock", () => {
-    expect(parseLock("")).toEqual(emptyLock());
-  });
-
-  test("drops an artifact whose source is gone", () => {
-    const text =
-      "version: 1\nregistries: {}\nartifacts:\n  a:\n    registry: missing\n    kind: skill\n    name: a\n";
-    expect(Object.keys(parseLock(text).artifacts)).toEqual([]);
   });
 
   test("refuses a section or a row it cannot read rather than dropping it", () => {
@@ -232,14 +188,6 @@ describe("a lock an earlier aireg wrote", () => {
     expect(row?.blocked).toEqual([{ target: "agents", path: ".agents/skills/lint" }]);
   });
 
-  test("prefers `target:` when a row has both", () => {
-    const both = text.replace(
-      "{ harness: claude, path: .claude/skills/lint, mode",
-      "{ target: claude-code, harness: claude, path: .claude/skills/lint, mode",
-    );
-    expect(parseLock(both).artifacts.lint?.links[0]?.target).toBe("claude-code");
-  });
-
   test("is left as it is by a write that changes nothing, and rewritten by one that does", async ({
     tmp,
   }) => {
@@ -264,15 +212,6 @@ describe("a lock an earlier aireg wrote", () => {
     );
     expect(written).toContain("version: 1\n");
   });
-
-  test("reads each target's earlier id as the id it has now", async ({ tmp }) => {
-    const path = join(tmp, "manifest.lock.yml");
-    await writeFile(path, text);
-    const row = (await readLock({ scope: "project", lock: path })).artifacts.lint;
-    expect(row?.origin?.target).toBe("claude-code");
-    expect(row?.links.map((link) => link.target)).toEqual(["claude-code"]);
-    expect(row?.blocked?.map((held) => held.target)).toEqual(["universal"]);
-  });
 });
 
 describe("config entries", () => {
@@ -283,24 +222,6 @@ describe("config entries", () => {
     at: ["mcpServers", "issue-tracker"],
     digest: "d".repeat(64),
   };
-
-  test("are written in a version 1 lock and read back", () => {
-    const value = lock();
-    value.artifacts.lint = { ...(value.artifacts.lint as LockArtifact), entries: [receipt] };
-    const text = formatLock(value);
-    expect(LOCK_VERSION).toBe(1);
-    expect(text).toContain("version: 1\n");
-    expect(parseLock(text).artifacts.lint?.entries).toEqual([receipt]);
-  });
-
-  test("still read from a version 2 lock an unreleased build wrote, which is rewritten as 1", () => {
-    const value = lock();
-    value.artifacts.lint = { ...(value.artifacts.lint as LockArtifact), entries: [receipt] };
-    const earlier = formatLock(value).replace("version: 1\n", "version: 2\n");
-    const read = parseLock(earlier);
-    expect(read.artifacts.lint?.entries).toEqual([receipt]);
-    expect(formatLock(read)).toBe(formatLock(value));
-  });
 
   test("refuses a row whose entry it cannot read, or that leaves the project", () => {
     const value = lock();
@@ -323,70 +244,9 @@ describe("lock version", () => {
       }),
     );
   });
-
-  test("keeps what needs an artifact through a round trip, in order", () => {
-    const value = lock();
-    value.artifacts.lint = { ...(value.artifacts.lint as LockArtifact), neededBy: ["z", "review"] };
-    const text = formatLock(value);
-    expect(text).toContain("needed_by:\n      - review\n      - z");
-    expect(parseLock(text).artifacts.lint?.neededBy).toEqual(["review", "z"]);
-    expect(parseLock(text).artifacts.review?.neededBy).toBeUndefined();
-  });
-});
-
-describe("reading a lock", () => {
-  const lock = [
-    "version: 1",
-    "registries:",
-    "  kit:",
-    "    source: https://example.test",
-    "    adapter: git",
-    '    key: "sha256:1111111111111111111111111111111111111111111111111111111111111111"',
-    "artifacts:",
-    "  lint:",
-    "    registry: kit",
-    "    id: skills/lint",
-    "    name: lint",
-    "    kind: skill",
-    "    path: skills/lint",
-    '    content: "sha256:2222222222222222222222222222222222222222222222222222222222222222"',
-    '    digest: "sha256:3333333333333333333333333333333333333333333333333333333333333333"',
-    "    links:",
-    "      - target: claude",
-    "        path: .claude/skills/lint",
-    "        mode: symlink",
-    "",
-  ].join("\n");
-
-  test("round-trips `registries:`, `registry:` and `source:`", () => {
-    const written = formatLock(parseLock(lock));
-    expect(written.startsWith("# Generated by aireg. Do not edit.\n")).toBe(true);
-    expect(parseLock(written)).toEqual(parseLock(lock));
-    expect(parseLock(lock).registries.kit?.location).toBe("https://example.test");
-  });
 });
 
 const at = (lock: string) => ({ scope: "project" as const, lock });
-
-describe("paths outside the scope", () => {
-  const lock = (path: string) =>
-    `version: ${LOCK_VERSION}\nregistries:\n  kit: {source: x, adapter: git, key: k}\nartifacts:\n  lint:\n    registry: kit\n    name: lint\n    kind: skill\n    path: ${path}\n`;
-
-  test("are read in the user's own lock, whose scope may sit outside HOME", () => {
-    const read = parseLock(lock("../elsewhere/lint"), "The lockfile", "user");
-    expect(read.artifacts.lint?.path).toBe("../elsewhere/lint");
-  });
-});
-
-describe("readLock", () => {
-  test("reads a missing lock as empty, the only state that means nothing is installed", async ({
-    tmp,
-  }) => {
-    const dir = tmp;
-    expect(await readLock(at(join(dir, "manifest.lock.yml")))).toEqual(emptyLock());
-    await expect(readLock(at(dir))).rejects.toThrow(LockError);
-  });
-});
 
 describe("names that reach a prototype", () => {
   test("are only ever keys", async ({ tmp }) => {

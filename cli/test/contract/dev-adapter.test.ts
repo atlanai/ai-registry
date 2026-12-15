@@ -60,38 +60,27 @@ describe("the development adapter", () => {
     expect(archived).toEqual([expect.stringMatching(/^lint-\d+$/)]);
   });
 
-  test("refuses a namespace that leaves the remote", async ({ tmp }) => {
+  test("refuses every path that would leave the remote", async ({ tmp }) => {
     const remote = join(tmp, "remote");
-    const handle = await connect(remote, "../escaped");
-
-    await expect(handle.publish?.([lint()], {})).rejects.toThrow("The dev adapter refuses");
+    const escaped = await connect(remote, "../escaped");
+    await expect(escaped.publish?.([lint()], {})).rejects.toThrow("The dev adapter refuses");
     expect(existsSync(join(tmp, "escaped"))).toBe(false);
-  });
 
-  test("checks every file before it replaces what an artifact held", async ({ tmp }) => {
-    const remote = join(tmp, "remote");
     const handle = await connect(remote, "personal");
     await handle.publish?.([lint()], {});
-
     const bad = lint({ files: [{ path: "a/../../x", content: BODY, executable: false }] });
     await expect(handle.publish?.([bad], {})).rejects.toThrow("The dev adapter refuses");
     expect(await readFile(join(remote, "personal", "skill", "lint", "SKILL.md"))).toEqual(
       Buffer.from(BODY),
     );
-  });
 
-  test("refuses an id that would move a folder from outside the remote", async ({ tmp }) => {
-    const remote = join(tmp, "remote");
     const victim = join(tmp, "victim");
     await mkdir(victim, { recursive: true });
     await writeFile(join(victim, "keep.txt"), "kept\n");
-    const handle = await connect(remote, "personal");
-
     await expect(
       handle.unpublish?.([{ id: "skill_../../../victim", kind: "skill" }]),
     ).rejects.toThrow("The dev adapter refuses");
     expect(await readFile(join(victim, "keep.txt"), "utf8")).toBe("kept\n");
-    expect(existsSync(join(remote, "personal", "_archived"))).toBe(false);
   });
 
   test("refuses to write through a link out of the remote", async ({ tmp }) => {

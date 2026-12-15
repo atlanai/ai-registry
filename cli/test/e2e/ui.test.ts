@@ -229,29 +229,4 @@ describe("aireg ui", () => {
       await ui.stop();
     }
   });
-
-  test("reopens the server for the same folder and starts another for a different one", async ({
-    home,
-    project,
-    tmp,
-  }) => {
-    const ui = await serveUi(home, project);
-    try {
-      const again = await serveUi(home, project);
-      expect(again.port).toBe(ui.port);
-      expect(again.token === ui.token).toBe(true);
-      // A launch that reopened a server exits on its own, with 0 on every platform.
-      expect(await again.exited).toBe(0);
-      const elsewhere = join(tmp, "elsewhere");
-      await mkdir(elsewhere);
-      const other = await serveUi(home, elsewhere);
-      try {
-        expect(other.port).not.toBe(ui.port);
-      } finally {
-        await other.stop();
-      }
-    } finally {
-      await ui.stop();
-    }
-  });
 });

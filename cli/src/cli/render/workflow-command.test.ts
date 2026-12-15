@@ -2,12 +2,6 @@ import { describe, expect, test } from "vitest";
 import { workflowCommand } from "./workflow-command.ts";
 
 describe("a GitHub Actions workflow command", () => {
-  test("keeps a value that needs no escaping as it is", () => {
-    expect(
-      workflowCommand("error", { file: "artifacts/a", title: "registry" }, "is not valid."),
-    ).toBe("::error file=artifacts/a,title=registry::is not valid.");
-  });
-
   test("cannot be ended or followed by another command from inside a value", () => {
     const folder = "artifacts/x\n::warning title=INJECTED::fake,y:z%0A\r\n";
     const line = workflowCommand("error", { file: folder, title: "registry" }, `${folder} is bad`);

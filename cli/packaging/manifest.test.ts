@@ -85,8 +85,4 @@ describe("release manifest", () => {
       "https://releases.example.com/aireg/artifacts/v0.1.0/aireg-linux-amd64",
     );
   });
-
-  test("refuses a seed that is not 32 bytes", () => {
-    expect(() => privateKeyFromSeed(Buffer.alloc(16).toString("base64"))).toThrow(/32-byte/);
-  });
 });

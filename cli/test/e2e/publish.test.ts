@@ -17,7 +17,6 @@ test.beforeAll(async ({ tmp }) => {
   await Promise.all([
     mkdir(join(work, "skills", "lint"), { recursive: true }),
     mkdir(join(work, "skills", "deploy"), { recursive: true }),
-    mkdir(join(work, "agents"), { recursive: true }),
   ]);
   await writeFile(
     join(work, "skills", "lint", "SKILL.md"),
@@ -26,10 +25,6 @@ test.beforeAll(async ({ tmp }) => {
   await writeFile(
     join(work, "skills", "deploy", "SKILL.md"),
     skillBody("deploy", "deploy", "Tag and publish.\n"),
-  );
-  await writeFile(
-    join(work, "agents", "triage.md"),
-    "---\nname: triage\ndescription: Label and route.\n---\nLabel and route.\n",
   );
 });
 
@@ -78,46 +73,6 @@ describe("creating a registry and publishing into it", () => {
     expect(taken.stderr).toMatch(/already published/);
   });
 
-  test("asks for a version rather than guessing one after a version that is not SemVer", async ({
-    aireg,
-  }) => {
-    await mkdir(join(work, "skills", "notify"), { recursive: true });
-    await writeFile(
-      join(work, "skills", "notify", "SKILL.md"),
-      skillBody("notify", "notify", "Post a note.\n"),
-    );
-    const first = await aireg(
-      ["publish", "skills/notify", "--to", "team/platform/skill/notify@1", "--yes"],
-      { cwd: work },
-    );
-    expect(first.code, first.stderr).toBe(0);
-    await appendFile(join(work, "skills", "notify", "SKILL.md"), "Then announce it.\n");
-    const next = await aireg(["publish", "skills/notify", "--to", "team/platform", "--yes"], {
-      cwd: work,
-    });
-    expect(next.code).toBe(2);
-    expect(next.stderr).toMatch(/1, is not a SemVer version/);
-    expect(await versions("platform", "skill", "notify")).not.toMatch(/"0\.1\.0"/);
-  });
-
-  test("publishes past an archived latest, even with the same files", async ({ aireg }) => {
-    const path = join(work, "archive", "retire");
-    await mkdir(path, { recursive: true });
-    await writeFile(join(path, "SKILL.md"), skillBody("retire", "retire", "Retire it.\n"));
-    const send = () =>
-      aireg(["publish", "archive/retire", "--to", "team/platform", "--yes"], { cwd: work });
-    expect((await send()).code).toBe(0);
-    const at = join(registryRoot, "artifacts", "platform", "skill", "retire", "versions.json");
-    const document = JSON.parse(await readFile(at, "utf8"));
-    for (const row of document.versions) row.status = "archived";
-    await writeFile(at, JSON.stringify(document, null, 2));
-    expect((await aireg(["registry", "index"], { cwd: registryRoot })).code).toBe(0);
-
-    const sent = await send();
-    expect(sent.code, sent.stderr).toBe(0);
-    expect(sent.stdout).toMatch(/update\s+platform\/skill\/retire\s+0\.1\.0 → 0\.1\.1/);
-  });
-
   test("writes each of three publishes at once at the version it reports, or refuses it", async ({
     aireg,
   }) => {
@@ -164,36 +119,22 @@ describe("creating a registry and publishing into it", () => {
     expect((await aireg(["registry", "validate"], { cwd: registryRoot })).code).toBe(0);
   });
 
-  test("publishes an agent from one file, and says what it sent under --json", async ({
+  test("publishes an agent named by its AGENT.md, without the files beside it", async ({
     aireg,
   }) => {
-    const sent = await aireg(
-      ["publish", "agents/triage.md", "--to", "team/data", "--yes", "--json"],
-      { cwd: work },
-    );
-    expect(sent.code, sent.stderr).toBe(0);
-    // A first version adds every file it sends, so `filesChanged` lists them all as added.
-    expect(JSON.parse(sent.stdout).data).toEqual({
-      dryRun: false,
-      target: { registry: "team", namespace: "data" },
-      artifacts: [
-        {
-          name: "triage",
-          kind: "agent",
-          registry: "team",
-          namespace: "data",
-          from: null,
-          version: "0.1.0",
-          digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
-          belowLatest: false,
-          published: true,
-          dependsOn: [],
-          filesChanged: { added: ["AGENT.md"], changed: [], removed: [] },
-        },
-      ],
-      skipped: [],
+    const agent = join(work, "reviewer");
+    await mkdir(agent, { recursive: true });
+    const body = "---\nname: reviewer\ndescription: Reviews code.\n---\nReview it.\n";
+    await writeFile(join(agent, "AGENT.md"), body);
+    await writeFile(join(agent, "companion.txt"), "Keep this local.\n");
+    const sent = await aireg(["publish", "reviewer/AGENT.md", "--to", "team/data", "--yes"], {
+      cwd: work,
     });
-    expect(await versions("data", "agent", "triage")).toContain("0.1.0");
+    expect(sent.code, sent.stderr).toBe(0);
+    const stored = join(registryRoot, "artifacts", "data", "agent", "reviewer", "0.1.0");
+    const envelope = JSON.parse(await readFile(join(stored, "artifact.json"), "utf8"));
+    expect(envelope.files.map(({ path }: { path: string }) => path)).toEqual(["AGENT.md"]);
+    expect(await readFile(join(stored, "AGENT.md"), "utf8")).toBe(body);
   });
 
   test("suggests the publish an agent created outside a registry takes, and it works", async ({

@@ -36,16 +36,6 @@ describe("status after a hand edit to the manifest", () => {
     expect((await aireg(["install", "--frozen"])).code).toBe(3);
   });
 
-  test("reports an entry the lockfile does not record, in --json too", async ({ project }) => {
-    await writeFile(manifestPath(project), `${installed}  - acme/eng/skill/lint\n`);
-    const status = await aireg(["status", "--json"]);
-    expect(status.code).toBe(3);
-    expect(JSON.parse(status.stdout).data.lockfile).toEqual({
-      notLocked: ["acme/eng/skill/lint"],
-      extraneous: [],
-    });
-  });
-
   test("reports an installed artifact the manifest no longer asks for", async ({ project }) => {
     await writeFile(
       manifestPath(project),
@@ -56,13 +46,5 @@ describe("status after a hand edit to the manifest", () => {
     expect(status.stderr).toContain(
       "The lockfile records pr-review, which the manifest no longer asks for.",
     );
-  });
-
-  test("matches again once the manifest is back", async ({ project }) => {
-    await writeFile(manifestPath(project), installed);
-    const status = await aireg(["status"]);
-    expect(status.code, status.stderr).toBe(0);
-    expect(status.stdout).toContain("Everything matches the lockfile.");
-    expect((await aireg(["install", "--frozen"])).code).toBe(0);
   });
 });

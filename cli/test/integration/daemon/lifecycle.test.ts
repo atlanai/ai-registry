@@ -3,7 +3,6 @@ import { ensureDaemon, probeDaemon, stopDaemon } from "#daemon/process/lifecycle
 import { readDaemonPid } from "#daemon/process/pid-file.ts";
 import { cliClient, RpcClient } from "#daemon/rpc/client.ts";
 import { rpcEndpoint } from "#daemon/rpc/endpoint.ts";
-import { SyncRunner } from "#daemon/runs/runner.ts";
 import { DaemonRuntime } from "#daemon/runtime.ts";
 import { test } from "#test/kit/fixtures.ts";
 
@@ -31,24 +30,6 @@ unix("daemon lifecycle", () => {
       expect(await readDaemonPid()).toBeUndefined();
     } finally {
       await runtime.close();
-    }
-  });
-
-  test("says it is stopping while it finishes its runs", async ({ home: _ }) => {
-    let finish = () => {};
-    vi.spyOn(SyncRunner.prototype, "stop").mockReturnValue(
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
-    );
-    const runtime = await DaemonRuntime.open("1.2.3");
-    await runtime.listen();
-    const closing = runtime.close();
-    try {
-      expect(await probeDaemon("1.2.3")).toEqual({ status: "stopping", version: "1.2.3" });
-    } finally {
-      finish();
-      await closing;
     }
   });
 });

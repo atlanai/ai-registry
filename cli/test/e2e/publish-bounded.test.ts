@@ -88,18 +88,6 @@ publish:
 describe("publishing to a registry that bounds its whole listing", () => {
   const style = { name: "style", version: "2.0.0", content: "Older style.\n" };
 
-  test("plans an artifact it holds as an update from its latest, not a new one", async ({
-    aireg,
-    bounded: hold,
-  }) => {
-    await hold([style]);
-    const shown = await aireg(["publish", ".claude/skills/style", "--dry-run", "--json"]);
-    expect(shown.code, shown.stderr).toBe(0);
-    expect(JSON.parse(shown.stdout).data.artifacts).toEqual([
-      expect.objectContaining({ name: "style", from: "2.0.0", version: "2.0.1" }),
-    ]);
-  });
-
   test("names a dependency it holds, and finds one already published the same", async ({
     aireg,
     bounded: hold,

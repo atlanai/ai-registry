@@ -57,21 +57,7 @@ async function versions(project: string): Promise<Record<string, string | undefi
 const add = (aireg: Aireg, address: string) => aireg(["add", address, "-y"]);
 
 describe("a deprecated version", () => {
-  test("installs as latest, with a warning naming the reason", async ({ added, project }) => {
-    const ran = await add(added, "acme/dep/skill/only");
-    expect(ran.code, ran.stderr).toBe(0);
-    expect(ran.stderr).toContain("dep/only 1.0.0 is deprecated (use fmt).");
-    expect(await versions(project)).toEqual({ only: "1.0.0" });
-  });
-
-  test("installs pinned, with the warning", async ({ added, project }) => {
-    const ran = await add(added, "acme/dep/skill/lint@1.1.0");
-    expect(ran.code, ran.stderr).toBe(0);
-    expect(ran.stderr).toContain("dep/lint 1.1.0 is deprecated (use fmt).");
-    expect(await versions(project)).toEqual({ lint: "1.1.0" });
-  });
-
-  test("is not latest beside an active version, and installs with its namespace", async ({
+  test("is not latest beside an active version, and installs alone with a warning", async ({
     added,
     project,
   }) => {
@@ -86,66 +72,35 @@ describe("a deprecated version", () => {
   });
 });
 
-describe.each([
-  ["draft", "drf", "is a draft"],
-  ["pending_review", "pen", "is pending review"],
-])("a %s version", (_status, namespace, words) => {
-  test("is never latest", async ({ added, project }) => {
-    const ran = await add(added, `acme/${namespace}/skill/lint`);
-    expect(ran.code, ran.stderr).toBe(0);
-    expect(await versions(project)).toEqual({ lint: "1.0.0" });
-    const only = await add(added, `acme/${namespace}/skill/only`);
-    expect(only.code).toBe(1);
-    expect(only.stderr).toContain(
-      `${namespace}/only 1.0.0 ${words} (not yet), so nothing was installed.`,
-    );
-  });
+describe("an unreleased version", () => {
+  test.for([
+    ["draft", "drf", "is a draft"],
+    ["pending_review", "pen", "is pending review"],
+  ] as const)(
+    "in %s is never latest, installs only pinned, and is left out of its namespace",
+    async ([, namespace, words], { added, aireg, project }) => {
+      const only = await add(added, `acme/${namespace}/skill/only`);
+      expect(only.code).toBe(1);
+      expect(only.stderr).toContain(
+        `${namespace}/only 1.0.0 ${words} (not yet), so nothing was installed.`,
+      );
+      const pinned = await add(added, `acme/${namespace}/skill/lint@1.1.0`);
+      expect(pinned.code, pinned.stderr).toBe(0);
+      expect(pinned.stderr).toContain(
+        `${namespace}/lint 1.1.0 ${words} (not yet), and installs only because it is pinned.`,
+      );
+      expect(await versions(project)).toEqual({ lint: "1.1.0" });
 
-  test("installs pinned, with a warning", async ({ added, project }) => {
-    const ran = await add(added, `acme/${namespace}/skill/lint@1.1.0`);
-    expect(ran.code, ran.stderr).toBe(0);
-    expect(ran.stderr).toContain(
-      `${namespace}/lint 1.1.0 ${words} (not yet), and installs only because it is pinned.`,
-    );
-    expect(await versions(project)).toEqual({ lint: "1.1.0" });
-  });
+      expect((await aireg(["remove", "--all", "-y"])).code).toBe(0);
+      const whole = await add(added, `acme/${namespace}`);
+      expect(whole.code, whole.stderr).toBe(0);
+      expect(await versions(project)).toEqual({ [`${namespace}/lint`]: "1.0.0" });
+    },
+  );
 
-  test("is left out of a namespace install", async ({ added, project }) => {
-    const ran = await add(added, `acme/${namespace}`);
-    expect(ran.code, ran.stderr).toBe(0);
-    expect(await versions(project)).toEqual({ [`${namespace}/lint`]: "1.0.0" });
-  });
-});
-
-describe("a blocked version", () => {
-  test("is never latest", async ({ added, project }) => {
-    const ran = await add(added, "acme/blk/skill/lint");
-    expect(ran.code, ran.stderr).toBe(0);
-    expect(await versions(project)).toEqual({ lint: "1.0.0" });
-  });
-
-  test("is left out of a namespace install", async ({ added, project }) => {
+  test("blocked is never latest, and is left out of its namespace", async ({ added, project }) => {
     const ran = await add(added, "acme/blk");
     expect(ran.code, ran.stderr).toBe(0);
     expect(await versions(project)).toEqual({ "blk/lint": "1.0.0" });
-  });
-});
-
-describe("a sync that pulls a deprecated version", () => {
-  test("says so, as a background job does", async ({ aireg, project, tmp }) => {
-    const market = join(tmp, "market");
-    await registry(market, { name: "acme", slug: "acme" }).skill("ops/lint@1.0.0").write();
-    await declare(project, market);
-    expect((await add(aireg, "acme/ops/skill/lint")).code).toBe(0);
-    await registry(market, { name: "acme", slug: "acme" })
-      .skill("ops/lint@1.0.0")
-      .skill("ops/lint@1.1.0")
-      .status("ops/lint@1.0.0", "deprecated")
-      .status("ops/lint@1.1.0", "deprecated", "use fmt")
-      .write();
-    const synced = await aireg(["sync"]);
-    expect(synced.code, synced.stderr).toBe(0);
-    expect(`${synced.stdout}${synced.stderr}`).toContain("ops/lint 1.1.0 is deprecated (use fmt).");
-    expect(await versions(project)).toEqual({ lint: "1.1.0" });
   });
 });

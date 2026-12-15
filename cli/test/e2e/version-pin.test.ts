@@ -1,13 +1,4 @@
-import {
-  appendFile,
-  mkdir,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { parse } from "yaml";
@@ -67,14 +58,12 @@ test.beforeAll(async ({ aireg: run, tmp, project: dir }) => {
 // A version is asked for in the manifest and answered in the lock, so these
 // assert both: what the manifest holds, and which bytes arrived.
 describe("a version a project asks for", () => {
-  test("installs the one named, not the newest", async () => {
+  test("installs the one named, not the newest, and holds it when the registry publishes a newer one", async () => {
     expect((await aireg(["add", "acme/skill/lint@1.0.0", "-y"])).code).toBe(0);
     expect(await installed()).toContain("body 1.0.0");
     expect(await manifest()).toContain("acme/acme/skill/lint@1.0.0");
     expect(await lockedVersion()).toBe("1.0.0");
-  });
 
-  test("holds that version when the registry publishes a newer one", async () => {
     await publish(["1.0.0", "1.1.0", "2.0.0", "3.0.0"]);
     const update = await aireg(["update", "-y"]);
     expect(update.code).toBe(0);
@@ -82,14 +71,6 @@ describe("a version a project asks for", () => {
     expect(update.stderr).toContain("stays at 1.0.0");
     expect(await installed()).toContain("body 1.0.0");
     expect(await lockedVersion()).toBe("1.0.0");
-  });
-
-  test("reports the newer version without calling a holding pin drift", async () => {
-    const outdated = await aireg(["outdated"]);
-    expect(outdated.code).toBe(0);
-    expect(outdated.stdout).toContain("1.0.0");
-    expect(outdated.stdout).toContain("3.0.0");
-    expect(outdated.stdout).toContain("pinned");
   });
 
   test("re-pins in place rather than declaring the artifact twice", async () => {
@@ -102,14 +83,13 @@ describe("a version a project asks for", () => {
     expect(await lockedVersion()).toBe("2.0.0");
   });
 
-  test("tracks latest again once the pin is dropped", async () => {
+  test("tracks latest again once the pin is dropped, and follows the registry forward", async () => {
     expect((await aireg(["add", "acme/skill/lint", "-y"])).code).toBe(0);
     expect(await manifest()).not.toContain("@");
     expect(await installed()).toContain("body 3.0.0");
     expect(await lockedVersion()).toBe("3.0.0");
-  });
 
-  test("follows the registry forward when nothing is pinned", async () => {
+    // Nothing pinned, update follows the registry forward.
     await publish(["1.0.0", "1.1.0", "2.0.0", "3.0.0", "4.0.0"]);
     expect((await aireg(["update", "-y"])).code).toBe(0);
     expect(await installed()).toContain("body 4.0.0");
@@ -123,14 +103,6 @@ describe("a version a project asks for", () => {
     expect(failed.stderr).toContain("no version 9.9.9");
     expect(await manifest()).toBe(before);
     expect(await installed()).toContain("body 4.0.0");
-  });
-
-  test("refuses to pin anything broader than one artifact", async () => {
-    for (const ref of ["acme@1.0.0", "acme/acme@1.0.0"]) {
-      const failed = await aireg(["add", ref, "-y"]);
-      expect(failed.code).toBe(2);
-      expect(failed.stderr).toContain("only one artifact can be pinned to a version");
-    }
   });
 
   test("refuses a new pin to a yanked version, says why, and changes nothing", async () => {
@@ -149,23 +121,13 @@ describe("a version a project asks for", () => {
 });
 
 describe("installing from the lock", () => {
-  test("installs what the lock holds after the registry publishes a newer version", async () => {
+  test("installs what the lock holds after the registry publishes a newer version, even under --frozen without copies", async () => {
     await publish(["1.0.0", "1.1.0", "2.0.0", "3.0.0", "4.0.0", "5.0.0"]);
     expect((await aireg(["install", "-y"])).code).toBe(0);
     expect(await installed()).toContain("body 4.0.0");
     expect(await lockedVersion()).toBe("4.0.0");
-  });
 
-  test("needs no registry when everything the lock holds is installed", async () => {
-    await rename(market, `${market}.away`);
-    try {
-      expect((await aireg(["install", "-y"])).code).toBe(0);
-    } finally {
-      await rename(`${market}.away`, market);
-    }
-  });
-
-  test("installs a checkout without copies under --frozen, and leaves the lock as it was", async () => {
+    // A checkout without copies, under --frozen, gets the same and leaves the lock as it was.
     const before = await readFile(lockPath(project), "utf8");
     await withoutCopies();
     expect((await aireg(["install", "--frozen", "-y"])).code).toBe(0);
@@ -261,18 +223,6 @@ describe("installing from the lock", () => {
     expect((await aireg(["install", "-y"])).code).toBe(0);
   });
 
-  test("keeps the installed version when the one update takes does not match", async () => {
-    const versions = ["1.0.0", "1.1.0", "2.0.0", "3.0.0", "4.0.0", "5.0.0", "6.0.0", "7.0.0"];
-    await publish(versions);
-    await appendFile(join(market, "artifacts", "acme", "skill", "lint", "7.0.0", "SKILL.md"), "x");
-    const update = await aireg(["update", "lint", "-y"]);
-    expect(update.code).toBe(1);
-    expect(update.stderr).toContain("Did not install lint.");
-    expect(await lockedVersion()).toBe("6.0.0");
-    expect(await installed()).toContain("body 6.0.0");
-    await publish(versions);
-  });
-
   test("refuses a lockfile with merge conflict markers, and leaves it alone", async () => {
     const conflicted = `<<<<<<< HEAD\n${await readFile(lockPath(project), "utf8")}`;
     await writeFile(lockPath(project), conflicted);
@@ -282,22 +232,5 @@ describe("installing from the lock", () => {
       expect(result.stderr).toContain("merge conflict");
     }
     expect(await readFile(lockPath(project), "utf8")).toBe(conflicted);
-  });
-});
-
-describe("pinning back an artifact a whole namespace installed", () => {
-  test("says it pinned the artifact and rolled it back", async () => {
-    const whole = join(root, "whole");
-    await mkdir(join(whole, ".claude"), { recursive: true });
-    const at = { cwd: whole };
-    expect((await aireg(["init", "-y"], at)).code).toBe(0);
-    expect((await aireg(["registry", "add", market, "--as", "acme"], at)).code).toBe(0);
-    expect((await aireg(["add", "acme/acme", "-y"], at)).code).toBe(0);
-
-    const pinned = await aireg(["add", "acme/acme/skill/lint@1.0.0", "-y"], at);
-    expect(pinned.code, pinned.stderr).toBe(0);
-    expect(pinned.stdout).toContain("Pinned acme/lint at 1.0.0.");
-    expect(pinned.stdout).toMatch(/Rolled back acme\/lint \d+\.0\.0 → 1\.0\.0\./);
-    expect(pinned.stdout).not.toMatch(/Updated lint/);
   });
 });

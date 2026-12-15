@@ -26,7 +26,7 @@ interface Pending {
   timer: NodeJS.Timeout;
 }
 
-export class RpcClientError extends Error {
+class RpcClientError extends Error {
   readonly code: number;
   readonly data: unknown;
 

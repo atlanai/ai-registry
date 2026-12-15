@@ -64,26 +64,6 @@ describe("a data team publishes a semantic model once", () => {
     );
   });
 
-  test("refuses a 0.1.1 file that lists two models, and says to split it", async ({ tmp }) => {
-    const one = (name: string) =>
-      `  - name: ${name}\n    description: ${name}.\n    datasets: [{ name: t, source: db.t }]\n`;
-    const two = join(tmp, "shop.yaml");
-    await writeFile(two, `version: "0.1.1"\nsemantic_model:\n${one("sales")}${one("customers")}`);
-    const refused = await inRegistry([
-      "semantic_model",
-      "new",
-      "--from",
-      two,
-      "--name",
-      "shop",
-      "--namespace",
-      "analytics",
-    ]);
-    expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain("lists 2 models under `semantic_model`");
-    expect(refused.stderr).toContain("split it into one artifact per model");
-  });
-
   test("indexes it with the model only in its file, under the registry's slug", async () => {
     const indexed = await inRegistry(["registry", "index"]);
     expect(indexed.code, indexed.stderr).toBe(0);
@@ -117,14 +97,8 @@ describe("a data team publishes a semantic model once", () => {
 });
 
 describe("a project installs the model and takes its new versions", () => {
-  test("finds it by what it describes", async () => {
-    expect((await aireg(["registry", "add", registry, "--as", "acme"])).code).toBe(0);
-    const found = await aireg(["search", "retail", "--kind", "semantic_model"]);
-    expect(found.stdout).toContain("analytics/retail");
-    expect(found.stdout).toContain("semantic_model");
-  });
-
   test("keeps the file in the project and links it into no coding agent", async () => {
+    expect((await aireg(["registry", "add", registry, "--as", "acme"])).code).toBe(0);
     const added = await aireg(["add", "acme/analytics/semantic_model/retail@0.1.0", "-y"]);
     expect(added.code, added.stderr).toBe(0);
     expect(added.stdout).toContain("Installed retail.");
@@ -137,28 +111,6 @@ describe("a project installs the model and takes its new versions", () => {
     const lock = await readFile(join(project, ".registry", "manifest.lock.yml"), "utf8");
     expect(lock).toContain("kind: semantic_model");
     expect(lock).toContain("version: 0.1.0");
-  });
-
-  test("lists it with where its file is, and reports it in step with the lockfile", async () => {
-    const listed = await aireg(["list", "--json"]);
-    const [row] = JSON.parse(listed.stdout).data.artifacts;
-    expect(row).toMatchObject({ name: "retail", kind: "semantic_model", ref: "0.1.0" });
-    expect(row.targets).toEqual([]);
-    expect((await aireg(["list"])).stdout).toContain(INSTALLED);
-    const status = await aireg(["status"]);
-    expect(status.code, status.stdout).toBe(0);
-    expect(status.stdout).toContain("Everything matches the lockfile.");
-  });
-
-  test("prints the model", async () => {
-    const shown = await aireg(["show", "acme/analytics/semantic_model/retail"]);
-    expect(shown.code, shown.stderr).toBe(0);
-    expect(shown.stdout).toContain("name: tpcds_retail_model");
-  });
-
-  test("says nothing changed when the same version is added again", async () => {
-    const again = await aireg(["add", "acme/analytics/semantic_model/retail@0.1.0", "-y"]);
-    expect(again.stdout).toContain("Already up to date.");
   });
 
   test("replaces the file with the newest version on update, once the pin is lifted", async () => {

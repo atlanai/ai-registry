@@ -13,7 +13,7 @@ import { workOf } from "#engine/sync/work.ts";
 import { stepHandler } from "./runner.ts";
 
 /** A save is often several writes, so a run waits for the folder to go quiet. */
-export const QUIET_MS = 3_000;
+const QUIET_MS = 3_000;
 /** A folder that never goes quiet still syncs this soon after its first change. */
 export const MAX_WAIT_MS = 30_000;
 /** Node's macOS watcher replays recent history as it starts; a re-arm reports a change itself. */
@@ -23,9 +23,9 @@ const RETRY_FLOOR_MS = 60_000;
 const RETRY_CEILING_MS = 30 * 60_000;
 const RECHECK_MS = 100;
 /** Symlinked folders are rescanned this often even without an event, as a re-point reports none. */
-export const LINK_RESCAN_MS = 60_000;
+const LINK_RESCAN_MS = 60_000;
 /** A watch can go silent after sleep or a remount without any error, so each is renewed. */
-export const REARM_MS = 20 * 60_000;
+const REARM_MS = 20 * 60_000;
 
 const NOISE = [/^\.DS_Store$/, /^Thumbs\.db$/i, /^\.#/, /~$/, /\.sw[a-px]$/, /^4913$/, /\.tmp$/i];
 
@@ -152,7 +152,7 @@ type Warn = (key: string, message: string, fields: Fields) => void;
  * The absolute folders a job's adapter steps name; anything else is dropped with a warning. A
  * job's own installed copies are not watched: its runs write there, so each would start the next.
  */
-export async function watchedFolders(
+async function watchedFolders(
   job: Job,
   account: Account,
   warn: Warn,

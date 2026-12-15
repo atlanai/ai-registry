@@ -6,7 +6,7 @@ export const KEYED_MARKER = "[REDACTED:keyed-field]";
  * Matched as suffixes of the normalized key, so `GITHUB_TOKEN` and `apiKey` hit
  * while `input_tokens` does not. Bare `key` and `auth` are deliberately absent.
  */
-export const KEYED_SUFFIXES: readonly string[] = [
+const KEYED_SUFFIXES: readonly string[] = [
   "apikey",
   "apisecret",
   "secretkey",
@@ -53,7 +53,7 @@ const NOT_SECRETS: readonly string[] = [
   "prompttokens",
 ];
 
-export function isSecretKey(key: string): boolean {
+function isSecretKey(key: string): boolean {
   const normalized = normalizeKey(key);
   if (normalized === "") return false;
   if (NOT_SECRETS.some((safe) => normalized.endsWith(safe))) return false;

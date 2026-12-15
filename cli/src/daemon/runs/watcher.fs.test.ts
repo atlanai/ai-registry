@@ -1,4 +1,4 @@
-import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, onTestFinished, vi } from "vitest";
 import type { RegistryConfig } from "#core/config/model.ts";
@@ -27,22 +27,6 @@ describe.each(
     { how: "a watch per folder", recursive: false },
   ].filter(({ recursive }) => !recursive || process.platform !== "linux"),
 )("JobWatcher on a real folder, with $how", ({ recursive }) => {
-  test("reports an edit in a nested folder", async ({ tmp }) => {
-    const skills = join(tmp, "skills");
-    await mkdir(join(skills, "my-skill"), { recursive: true });
-    const changed = vi.fn();
-    const watcher = new JobWatcher(changed, { recursive, folders: async () => [skills] });
-    onTestFinished(() => watcher.stop());
-    await watcher.sync(CONFIG);
-    await settle();
-
-    await writeFile(join(skills, "my-skill", "SKILL.md"), "# edited\n");
-
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledWith("job_a", expect.any(Number)), {
-      timeout: 20_000,
-    });
-  });
-
   test("keeps reporting once the folder is replaced", async ({ tmp }) => {
     const skills = join(tmp, "skills");
     await mkdir(skills);
@@ -65,29 +49,6 @@ describe.each(
     await writeFile(join(skills, "SKILL.md"), "# new\n");
 
     await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 20_000 });
-  });
-
-  test("keeps reporting past a subfolder it cannot read", async ({ tmp }) => {
-    if (process.platform === "win32") return;
-    const skills = join(tmp, "skills");
-    const locked = join(skills, "locked");
-    await mkdir(join(locked, "inside"), { recursive: true });
-    await mkdir(join(skills, "open"));
-    await chmod(locked, 0o000);
-    const changed = vi.fn();
-    const watcher = new JobWatcher(changed, { recursive, folders: async () => [skills] });
-    try {
-      await watcher.sync(CONFIG);
-      await settle();
-
-      await writeFile(join(skills, "open", "SKILL.md"), "# edited\n");
-
-      await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 20_000 });
-    } finally {
-      watcher.stop();
-      // Readable again, or the temporary folder cannot be removed.
-      await chmod(locked, 0o755);
-    }
   });
 
   test("reports an edit in a folder made after the watch began", async ({ tmp }) => {

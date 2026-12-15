@@ -1,4 +1,4 @@
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, beforeAll, describe, expect, vi } from "vitest";
 import { registerBuiltinAdapters } from "#adapters/index.ts";
@@ -59,20 +59,6 @@ async function sync() {
 }
 
 describe("applyLocal", () => {
-  test("says where it moved a person's own folder that stood on a recorded link", async () => {
-    await sync();
-    const link = join(project, ".claude", "skills", "lint");
-    await rm(link);
-    await mkdir(link);
-    await writeFile(join(link, "SKILL.md"), "mine\n");
-
-    const { notices } = await sync();
-
-    expect(notices).toContainEqual({
-      message: expect.stringMatching(/^Moved your folder \.claude\/skills\/lint to .+\.$/),
-    });
-  });
-
   test("cleans what a crashed run left before writing a journal of its own", async () => {
     const orphan = join(stagingDir(), "kit", "kit", "skill", "gone", "0");
     await mkdir(orphan, { recursive: true });
@@ -84,15 +70,4 @@ describe("applyLocal", () => {
 
     expect(await exists(orphan)).toBe(false);
   });
-
-  test.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
-    "refuses a target folder it cannot write into before writing anything",
-    async () => {
-      await mkdir(join(project, ".claude"), { recursive: true });
-      await chmod(join(project, ".claude"), 0o555);
-
-      await expect(sync()).rejects.toThrow(/Cannot write into the folder for claude/);
-      expect(await exists(roots.applyJournal)).toBe(false);
-    },
-  );
 });

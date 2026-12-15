@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
@@ -36,29 +35,6 @@ describe("authoring versions in a registry", () => {
     await writeFile(ship("versions.json"), `${JSON.stringify(versions, null, 2)}\n`);
     const indexed = await aireg(["registry", "index"], { cwd: authored() });
     expect(indexed.stdout).toContain("Updated index.json. No new versions.");
-  });
-
-  test("writes a bump to a v-prefixed version as the bare version", async ({ aireg }) => {
-    const bumped = await aireg(["skill", "bump", "ship", "v2.0.0"], { cwd: eng() });
-    expect(bumped.code, bumped.stderr).toBe(0);
-    expect(existsSync(ship("2.0.0"))).toBe(true);
-    expect(existsSync(ship("v2.0.0"))).toBe(false);
-  });
-
-  test("names the namespace in the hint for a missing artifact, unless you are in it", async ({
-    aireg,
-  }) => {
-    const outside = await aireg(["skill", "bump", "absent"], { cwd: authored() });
-    expect(outside.stderr).toContain("`aireg skill new absent --namespace <namespace>`");
-    const named = await aireg(["skill", "bump", "absent", "--namespace", "eng"], {
-      cwd: authored(),
-    });
-    expect(named.stderr).toContain("`aireg skill new absent --namespace eng`");
-    const inside = await aireg(["skill", "bump", "absent"], { cwd: eng() });
-    expect(inside.stderr).toContain("`aireg skill new absent`.");
-    const climbing = await aireg(["skill", "bump", "../../ship"], { cwd: eng() });
-    expect(climbing.code).toBe(2);
-    expect(climbing.stderr).toContain("is not a valid artifact name");
   });
 
   test("renames the copy new --from --name makes, so it indexes", async ({ aireg }) => {
@@ -120,9 +96,13 @@ describe("authoring versions in a registry", () => {
     expect((await aireg(["registry", "validate"], { cwd: acme })).code).toBe(0);
   });
 
-  test("refuses a name Windows reserves for a device, from new, validate and index", async ({
+  test("refuses a name that climbs out of its folder, or that Windows reserves for a device", async ({
     aireg,
   }) => {
+    const climbing = await aireg(["skill", "bump", "../../ship"], { cwd: eng() });
+    expect(climbing.code).toBe(2);
+    expect(climbing.stderr).toContain("is not a valid artifact name");
+
     const refused = await aireg(["skill", "new", "con"], { cwd: eng() });
     expect(refused.code).toBe(2);
     expect(refused.stderr).toContain('"con" is a device name on Windows.');

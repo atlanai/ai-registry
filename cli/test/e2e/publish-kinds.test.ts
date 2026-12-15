@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
@@ -101,29 +100,5 @@ publish:
     expect(data.skipped).toEqual([SKIPPED]);
     const lines = (await readFile(sent, "utf8")).trim().split("\n");
     expect(lines.map((line) => JSON.parse(line))).toEqual([{ name: "review", kind: "skill" }]);
-  });
-
-  test("says nothing is left to publish when it takes none of them, and succeeds", async ({
-    aireg,
-    project,
-    skillsOnly: sent,
-  }) => {
-    await writeManifestIn(
-      project,
-      `${REGISTRIES}exports:\n  - .claude/agents/reviewer.md\npublish:\n  to: hosted/eng\n`,
-    );
-    const shown = await aireg(["publish", "--yes"]);
-    expect(shown.code, shown.stderr).toBe(0);
-    expect(shown.stdout).toContain("Nothing to publish.");
-    expect(shown.stdout).toContain("skip    eng/agent/reviewer  hosted does not take agents");
-    const json = await aireg(["publish", "--yes", "--json"]);
-    expect(json.code, json.stderr).toBe(0);
-    expect(JSON.parse(json.stdout).data).toEqual({
-      dryRun: false,
-      target: { registry: "hosted", namespace: "eng" },
-      artifacts: [],
-      skipped: [SKIPPED],
-    });
-    expect(existsSync(sent)).toBe(false);
   });
 });

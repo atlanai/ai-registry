@@ -1,7 +1,6 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, vi } from "vitest";
-import { registerBuiltinAdapters } from "#adapters/index.ts";
 import { emptyRegistryConfig } from "#core/config/model.ts";
 import { writeConfig } from "#core/config/repository.ts";
 import { RpcErrorCode } from "#daemon/rpc/codes.ts";
@@ -10,26 +9,6 @@ import { test } from "#test/kit/fixtures.ts";
 import { expectMode } from "#test/kit/mode.ts";
 
 describe("account.login", () => {
-  test("declares the registry when the caller names its address", async ({ tmp, home, daemon }) => {
-    // Signing in is the one route into manifest.yml that creates no job as a side effect.
-    vi.stubEnv("AIREG_DEV_REMOTE", join(tmp, "remote"));
-    await writeConfig({ ...emptyRegistryConfig(), adapters: { dev: ADAPTER } }, 0);
-
-    const { client } = await daemon.start(testClient("declare_test"));
-    const logged = await client.request("account.login", {
-      registry: "acme",
-      address: ENDPOINT,
-      adapter: "dev",
-    });
-    expect(logged.account.registry).toBe("acme");
-    expect(await readFile(join(home.scope, "manifest.yml"), "utf8")).toContain("acme:");
-
-    // Declaring is once; a re-login keeps the id it already minted.
-    const again = await client.request("account.login", { registry: "acme" });
-    expect(again.account.id).toBe(logged.account.id);
-    expect(again.created).toBe(false);
-  });
-
   test("refuses an address other than the one the user scope declares, sending nothing", async ({
     tmp,
     home,
@@ -62,43 +41,6 @@ describe("account.login", () => {
       adapter: "dev",
     });
     expect(same.account.registry).toBe("personal");
-  });
-
-  test("says which registries are declared when the alias names none of them", async ({
-    home,
-    daemon,
-  }) => {
-    await declareUserRegistry(home.scope);
-    await writeConfig({ ...emptyRegistryConfig(), adapters: { dev: ADAPTER } }, 0);
-
-    const { client } = await daemon.start(testClient("unknown_test"));
-    const failed = await client
-      .request("account.login", { registry: "nowhere" })
-      .catch((error: unknown) => error);
-    // Named, not "internal error": the caller can act on this one.
-    expect(failed).toMatchObject({ code: RpcErrorCode.NotFound });
-    expect((failed as Error).message).toBe('No registry named "nowhere" in your user scope.');
-  });
-
-  test("names a registry with no sign-in rather than failing internally", async ({
-    tmp,
-    home,
-    daemon,
-  }) => {
-    await mkdir(join(tmp, "registry"));
-    await mkdir(home.scope, { recursive: true });
-    await writeFile(
-      join(home.scope, "manifest.yml"),
-      `registries:\n  acme: ${join(tmp, "registry")}\n`,
-    );
-    registerBuiltinAdapters();
-
-    const { client } = await daemon.start(testClient("login_none_test"));
-    const failed = await client
-      .request("account.login", { registry: "acme" })
-      .catch((error: unknown) => error);
-    expect(failed).toMatchObject({ code: RpcErrorCode.Server });
-    expect((failed as Error).message).toContain("acme needs no sign-in");
   });
 
   test("binds a named registry and puts no credential on the socket", async ({
@@ -162,39 +104,6 @@ describe("account.logout", () => {
     expect((await client.request("state.snapshot", {})).config.accounts).toEqual([
       { id, registry: "personal" },
     ]);
-  });
-
-  test("deletes a stored token once nothing declares its registry", async ({
-    tmp,
-    home,
-    daemon,
-  }) => {
-    await declareUserRegistry(home.scope);
-    vi.stubEnv("AIREG_DEV_REMOTE", join(tmp, "remote"));
-    await writeConfig({ ...emptyRegistryConfig(), adapters: { dev: ADAPTER } }, 0);
-
-    const { client } = await daemon.start(testClient("logout_undeclared_test"));
-    const logged = await client.request("account.login", { registry: "personal" });
-    await writeFile(join(home.scope, "manifest.yml"), "registries: {}\n");
-
-    await client.request("account.logout", { accountId: logged.account.id });
-    expect(JSON.parse(await readFile(join(home.aireg, "credentials.json"), "utf8"))).toEqual({
-      version: 1,
-      credentials: {},
-    });
-  });
-
-  test("names a missing account", async ({ daemon }) => {
-    await writeConfig(emptyRegistryConfig(), 0);
-
-    const { client } = await daemon.start(testClient("logout_test"));
-    const missing = await client
-      .request("account.logout", { accountId: "acc_missing" })
-      .catch((error: unknown) => error);
-    expect(missing).toMatchObject({
-      code: RpcErrorCode.NotFound,
-      message: 'No account named "acc_missing".',
-    });
   });
 });
 

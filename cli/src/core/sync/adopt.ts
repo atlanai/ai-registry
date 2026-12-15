@@ -28,7 +28,7 @@ export interface Candidate {
 }
 
 /** The scanner's table read in reverse, so a scan finds the result again. */
-export function registryPath(kind: ArtifactKind, name: string, from: string): string {
+function registryPath(kind: ArtifactKind, name: string, from: string): string {
   const spec = KIND_SPECS[kind];
   if (spec.shape === "directory") return posix.join(spec.dir, name);
   const dot = from.lastIndexOf(".");

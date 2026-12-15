@@ -47,7 +47,7 @@ const LOADERS: Readonly<Record<string, Command["load"]>> = {
 };
 
 /** In the order `--help` lists each group. */
-export const COMMANDS: readonly Command[] = BUILTIN_SPECS.map((spec) => {
+const COMMANDS: readonly Command[] = BUILTIN_SPECS.map((spec) => {
   const load = LOADERS[spec.name];
   if (load === undefined) throw new Error(`No module for the built-in command ${spec.name}`);
   return { ...spec, load };

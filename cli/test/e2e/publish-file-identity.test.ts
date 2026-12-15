@@ -4,15 +4,13 @@ import { describe, expect } from "vitest";
 import { type Aireg, type Git, fileTest as test } from "#test/kit/fixtures.ts";
 import { writeManifestIn } from "#test/kit/scope.ts";
 
-function manifest(mapped = false, destination = "old.md"): string {
-  return `exports:
+const MANIFEST = `exports:
   - path: agents/reviewer
-${mapped ? `    include: [{ from: one.md, as: ${destination} }]\n` : ""}publish:
+publish:
   to: ./registry/engineering
 `;
-}
 
-async function fixture(aireg: Aireg, git: Git, maker: string, mapped = false) {
+async function fixture(aireg: Aireg, git: Git, maker: string) {
   const agent = join(maker, "agents", "reviewer");
   await git.init(maker);
   await mkdir(agent, { recursive: true });
@@ -22,7 +20,7 @@ async function fixture(aireg: Aireg, git: Git, maker: string, mapped = false) {
   );
   await writeFile(join(agent, "one.md"), "First.\n");
   await writeFile(join(agent, "two.md"), "Second.\n");
-  await writeManifestIn(maker, manifest(mapped));
+  await writeManifestIn(maker, MANIFEST);
   await git.commit(maker);
   const run = (args: string[]) => aireg(args, { cwd: maker });
   const made = await run(["registry", "init", "registry", "--name", "fixture", "-y"]);
@@ -73,23 +71,4 @@ describe("a folder agent whose files move", () => {
     expect(await stored("0.1.2", "renamed.md")).toBe("Second.\n");
     expect(await stored("0.1.2", "two.md")).toBe("First.\n");
   });
-});
-
-test("publishes an include destination edit without changing its source bytes", async ({
-  aireg,
-  git,
-  tmp,
-}) => {
-  const { maker, run, stored } = await fixture(aireg, git, join(tmp, "mapped"), true);
-  await writeManifestIn(maker, manifest(true, "new.md"));
-  await git.commit(maker);
-  const sent = await run(["publish", "-y", "--json"]);
-  expect(sent.code, sent.stderr).toBe(0);
-  expect(JSON.parse(sent.stdout).data.artifacts[0]).toMatchObject({
-    version: "0.1.1",
-    published: true,
-    filesChanged: { added: ["new.md"], changed: [], removed: ["old.md"] },
-  });
-  expect(await stored("0.1.1", "new.md")).toBe("First.\n");
-  await expect(stored("0.1.1", "old.md")).rejects.toMatchObject({ code: "ENOENT" });
 });

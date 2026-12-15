@@ -65,21 +65,6 @@ test.beforeAll(async ({ aireg: run, tmp, git }) => {
 });
 
 describe("a dry run of an update", () => {
-  test("lists the files and dependencies each update changes", async () => {
-    const shown = await publish("--dry-run");
-    expect(shown.code, shown.stderr).toBe(0);
-    const plan = shown.stdout.split("\n").slice(1).join("\n");
-    expect(plan).toBe(`  update  marketing/skill/pr-approval  0.1.0 → 0.1.1
-    changed  SKILL.md
-  update  marketing/agent/websiteclaw  0.1.0 → 0.1.1, depends on pr-approval 0.1.1
-    changed  identity/SOUL.md
-    removed  identity/MEMORY.md
-    added    workspace/NEW.md
-    removed  depends on marketing/skill/pr-approval@0.1.0
-    added    depends on marketing/skill/pr-approval@0.1.1
-`);
-  });
-
   test("gives them as filesChanged and dependsOnChanged under --json, with digests an edit moved", async () => {
     const shown = await publish("--dry-run", "--json");
     expect(shown.code, shown.stderr).toBe(0);

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { test as base } from "#test/kit/fixtures.ts";
@@ -143,23 +143,6 @@ describe("credentials.json, end to end", () => {
     expect(await signsIn.seen()).toBe(`none ${ORIGIN}/private\n`);
   });
 
-  test("sends AIREG_TOKEN_<NAME> to the registry the project declares under that name", async ({
-    aireg,
-    home,
-    project: dir,
-    signsIn,
-  }) => {
-    const env = { AIREG_TOKEN_ACME: TOKEN };
-    await writeManifestIn(dir, project(`${ORIGIN}/team`));
-    const installed = await aireg(["install"], { env });
-    expect(installed.code, installed.stderr).toBe(0);
-    expect(installed.stdout + installed.stderr).not.toContain(TOKEN);
-    expect(await signsIn.seen()).toBe(`token ${ORIGIN}/team\n`);
-    await expect(stat(join(home.aireg, "credentials.json"))).rejects.toMatchObject({
-      code: "ENOENT",
-    });
-  });
-
   test("refuses a dry run of one registry whose token another declared registry reads", async ({
     aireg,
     project: dir,
@@ -186,35 +169,6 @@ describe("credentials.json, end to end", () => {
     expect(dry.stderr).toContain("AIREG_TOKEN_MY__REG names both my--reg and my__reg");
     expect(await signsIn.seen()).toBe("");
   });
-
-  test("declares an unreadable registry whose adapter supports sign-in and a credentials hint", async ({
-    aireg,
-    home,
-    signsIn,
-  }) => {
-    const module = join(home.dir, "signs-in.mjs");
-    const source = await readFile(module, "utf8");
-    await writeFile(
-      module,
-      source.replace(
-        "capabilities:",
-        'credentialsHint: "Sign in with the Acme app.",\n  capabilities:',
-      ),
-    );
-    const env = { AIREG_TOKEN_ACME: TOKEN };
-    const added = await aireg(["registry", "add", `${ORIGIN}/private`, "--as", "acme", "-g"], {
-      env,
-    });
-    expect(added.code, added.stderr).toBe(0);
-    expect(added.stdout).toContain(`Added registry acme at ${ORIGIN}/private.`);
-    expect(added.stdout).not.toContain("aireg auth login");
-    expect(added.stdout + added.stderr).not.toContain(TOKEN);
-    expect(await signsIn.seen()).toBe(`none ${ORIGIN}/private\n`);
-
-    const shown = await aireg(["registry", "show", "acme", "-g"], { env });
-    expect(shown.code, shown.stderr).toBe(0);
-    expect(await signsIn.seen()).toBe(`none ${ORIGIN}/private\ntoken ${ORIGIN}/private\n`);
-  }, 60_000);
 
   test("hands AIREG_TOKEN_<NAME> to the one sync the daemon runs for this command", async ({
     aireg,

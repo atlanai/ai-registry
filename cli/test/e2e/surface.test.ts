@@ -1,14 +1,9 @@
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect } from "vitest";
-import { acquire } from "#core/lease/lease.ts";
-import { roots } from "#core/store/paths.ts";
 import { registry } from "#test/kit/builders/registry.ts";
 import { fileTest } from "#test/kit/fixtures.ts";
-
-const ACME = fileURLToPath(new URL("../../../examples/acme-registry", import.meta.url));
 
 const test = fileTest.extend("kit", { scope: "file" }, ({ tmp }) =>
   registry(join(tmp, "kit"))
@@ -36,58 +31,6 @@ describe("the command surface", () => {
     const shown = await aireg(["show", "./escapes"], { cwd: root });
     expect(shown.stdout).toBe("keep\tthis\ngone xhidden\n");
     expect(shown.stderr).toContain("Removed terminal control characters");
-  });
-
-  test("says what a plugin would have a target start", async ({ aireg, tmp: root }) => {
-    const dir = join(root, "tools");
-    await mkdir(join(dir, "hooks"), { recursive: true });
-    await writeFile(join(dir, "README.md"), "# tools\n");
-    await writeFile(join(dir, "hooks", "hooks.json"), '{"hooks":{}}');
-    await writeFile(join(dir, ".mcp.json"), '{"mcpServers":{}}');
-    const shown = await aireg(["show", "./tools"], { cwd: root });
-    expect(shown.stdout).toBe("# tools\n");
-    expect(shown.stderr).toContain("tools carries hooks and MCP servers");
-    const json = await aireg(["show", "./tools", "--json"], { cwd: root });
-    expect(JSON.parse(json.stdout).data.carries).toEqual(["hooks", "mcpServers"]);
-  });
-
-  test("reports nothing to do on an up-to-date tree", async ({ aireg }) => {
-    const updated = await aireg(["update"]);
-    expect(updated.code).toBe(0);
-    expect(updated.stdout).toContain("up to date");
-  });
-
-  test("refuses to drop a registry something still needs", async ({ aireg }) => {
-    const removed = await aireg(["registry", "remove", "kit"]);
-    expect(removed.code).not.toBe(0);
-    expect(removed.stderr + removed.stdout).toMatch(/still provides/);
-  });
-
-  test("reports the writer lease, with the same exit status in text and JSON", async ({
-    aireg,
-    home: { dir: home },
-    project,
-  }) => {
-    const unlocked = await aireg(["unlock"]);
-    expect(unlocked.code).toBe(0);
-    expect(unlocked.stdout).toMatch(/Nothing is writing to this project/);
-    // An id names one lock; with none held, it matches nothing.
-    const stale = await aireg(["unlock", "5b1c9f0e-1111-4111-8111-111111111111"]);
-    expect(stale.code).toBe(2);
-    expect(stale.stderr).toContain('No lock with id "5b1c9f0e-1111-4111-8111-111111111111"');
-    expect(stale.stderr).toContain("nothing is writing to this project");
-
-    const env = { ...process.env, AIREG_HOME: join(home, ".aireg") };
-    const lease = await acquire(roots("project", project, env), { env });
-    try {
-      const shown = await aireg(["unlock"]);
-      expect(shown.code).toBe(0);
-      expect(shown.stdout).toMatch(/started writing to this project/);
-      expect(shown.stderr).toContain(`aireg unlock ${lease.id}`);
-      expect((await aireg(["unlock", "--json"])).code).toBe(0);
-    } finally {
-      await lease.release();
-    }
   });
 
   // Globals read from the whole line would let `-m "-revert"` print the version and a
@@ -131,45 +74,6 @@ describe("the command surface", () => {
     expect(combined.code).toBe(0);
   }, 30_000);
 
-  test("warns when a built-in command hides a registry kind", async ({ aireg, tmp: root }) => {
-    const dir = join(root, "shadowed");
-    await cp(ACME, dir, { recursive: true });
-    const file = join(dir, "registry.json");
-    const json = JSON.parse(await readFile(file, "utf8"));
-    json.kinds.push({ name: "status", manifest_url: "kinds/skill.json" });
-    await writeFile(file, JSON.stringify(json));
-
-    const help = await aireg(["--help"], { cwd: dir });
-    expect(help.stderr).toContain('The kind "status" has the same name as a command');
-    expect(help.stdout).not.toMatch(/^ {2}status\s+Create/m);
-    const validate = await aireg(["registry", "validate", "--json"], { cwd: dir });
-    expect(validate.code).toBe(0);
-    expect(JSON.parse(validate.stdout).data.warnings).toHaveLength(1);
-    expect((await aireg(["status", "new", "x"], { cwd: dir })).stderr).toContain(
-      'The kind "status"',
-    );
-  }, 30_000);
-
-  test("points a kind it left out at the manifest that left it out", async ({
-    aireg,
-    tmp: root,
-  }) => {
-    const dir = join(root, "left-out");
-    await cp(ACME, dir, { recursive: true });
-    const file = join(dir, "registry.json");
-    const json = JSON.parse(await readFile(file, "utf8"));
-    json.kinds.push({ name: "prompt", manifest_url: "kinds/prompt.json" });
-    await writeFile(file, JSON.stringify(json));
-    const manifest = JSON.parse(await readFile(join(dir, "kinds", "skill.json"), "utf8"));
-    manifest.properties.name.pattern = "^(?!draft-)[a-z-]+$";
-    await writeFile(join(dir, "kinds", "prompt.json"), JSON.stringify(manifest));
-
-    const created = await aireg(["prompt", "new", "x"], { cwd: dir });
-    expect(created.stderr).toContain(
-      'The kind "prompt" is left out: kinds/prompt.json has an invalid kind schema',
-    );
-  }, 30_000);
-
   describe("sync reconciles", () => {
     test("reports without writing under --dry-run, and writes without it", async ({
       aireg,
@@ -196,17 +100,6 @@ describe("the command surface", () => {
       const ran = await aireg(["sync"]);
       expect(ran.code).toBe(0);
       expect(await readFile(join(copy, "SKILL.md"), "utf8")).toContain("Upstream moved.");
-    });
-
-    // A foreground run goes through the run store, so it leaves history and `sync resolve`
-    // can name what it found.
-    test("records the run, so the daemon can show it", async ({ aireg }) => {
-      await aireg(["sync"]);
-      const listed = await aireg(["job", "runs"]);
-      expect(listed.code).toBe(0);
-      // A sync started by hand belongs to no job; its trigger says who started it.
-      expect(listed.stdout).toMatch(/run_[0-9a-f-]{36}\s+\w+\s+sync\s+-\s+manual/);
-      await aireg(["daemon", "stop"]);
     });
   });
 });

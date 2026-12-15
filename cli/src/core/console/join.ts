@@ -1,7 +1,7 @@
 import type { ArtifactRow } from "./model.ts";
 
 /** The name given to work authored here, which no registry lists. */
-export const THIS_MACHINE = "this machine";
+const THIS_MACHINE = "this machine";
 
 /** States that need a person, most urgent first; a merged row shows the first it holds. */
 const ATTENTION = ["failed", "missing", "dangling", "edited", "duplicate"];

@@ -1,7 +1,7 @@
 import type { Failure } from "./errors.ts";
 
 /** Codes this client mints. A server's own codes are free-form and pass through. */
-export const CLI_CODES = [
+const CLI_CODES = [
   "UNAUTHORIZED",
   "DENIED",
   "NOT_FOUND",

@@ -26,7 +26,7 @@ const REFRESH_TIMEOUT_MS = 30_000;
 
 const ADAPTER_TIMEOUT_MS = 10_000;
 
-export function skipUpdateCheck(env: NodeJS.ProcessEnv, json: boolean, tty: boolean): boolean {
+function skipUpdateCheck(env: NodeJS.ProcessEnv, json: boolean, tty: boolean): boolean {
   if (json || !tty) return true;
   if (isCI(env) || isSet("DISABLE_UPDATE_CHECK", env)) return true;
   return false;

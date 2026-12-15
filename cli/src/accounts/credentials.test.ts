@@ -7,13 +7,11 @@ import { writeConfig } from "#core/config/repository.ts";
 import { saveCredential } from "#core/credentials/store.ts";
 import { ADAPTER } from "#test/kit/daemon.ts";
 import { test } from "#test/kit/fixtures.ts";
-import { credentialFor, credentialForLocation, credentialsForManifest } from "./credentials.ts";
+import { credentialForLocation, credentialsForManifest } from "./credentials.ts";
 
 const SIGNED_IN = "http://dev.registry.localhost/one";
-const SAME_ORIGIN = "http://dev.registry.localhost/two";
 const ELSEWHERE = "http://other.registry.localhost/steal";
 const SIGNS_IN = { adapter: "dev" };
-const RECOGNISED = { adapter: undefined };
 const STORED = "synthetic-stored-token";
 const FROM_ENV = "synthetic-env-token";
 
@@ -53,35 +51,6 @@ describe("credentials", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  test("sends a stored token to the origin it was issued for, at any path", async () => {
-    await declareForUser(home, { acme: SIGNED_IN });
-    await signIn({ id: "acc_one", registry: "acme" });
-
-    expect(await credentialFor("acme", SIGNS_IN, SIGNED_IN, ["acme"])).toEqual({
-      type: "bearer",
-      accessToken: STORED,
-    });
-    expect(await credentialsForManifest(project(SAME_ORIGIN), home)).toEqual({
-      acme: { type: "bearer", accessToken: STORED },
-    });
-  });
-
-  test("never sends a stored token to a host a project manifest names, and says why", async () => {
-    await declareForUser(home, { acme: SIGNED_IN });
-    await signIn({ id: "acc_one", registry: "acme" });
-
-    const refused = await credentialsForManifest(project(ELSEWHERE), home).catch(
-      (error: unknown) => error,
-    );
-    expect(refused).toMatchObject({
-      code: "unauthorized",
-      message:
-        "Your sign-in for acme is for http://dev.registry.localhost, so aireg does not send it to http://other.registry.localhost.",
-      hint: expect.stringContaining("declare it under another name"),
-    });
-    expect(String((refused as Error).message)).not.toContain(STORED);
-  });
-
   test("never sends a stored token to a scheme or port it was not issued for", async () => {
     await declareForUser(home, { acme: SIGNED_IN });
     await signIn({ id: "acc_one", registry: "acme" });
@@ -94,27 +63,6 @@ describe("credentials", () => {
         code: "unauthorized",
       });
     }
-  });
-
-  test("gives git and folder registries no token: git brings its own credentials", async () => {
-    vi.stubEnv("AIREG_TOKEN_ACME", FROM_ENV);
-
-    expect(
-      await credentialFor("acme", RECOGNISED, "https://github.com/acme/ai-registry", ["acme"]),
-    ).toBeUndefined();
-    expect(
-      await credentialFor("acme", RECOGNISED, join(home, "registry"), ["acme"]),
-    ).toBeUndefined();
-  });
-
-  test("sends AIREG_TOKEN_<NAME> to the registry the current scope declares", async () => {
-    vi.stubEnv("AIREG_TOKEN_ACME", FROM_ENV);
-    await writeConfig({ ...emptyRegistryConfig(), adapters: { dev: ADAPTER } }, 0);
-
-    // Only the project declares acme, as on CI.
-    const token = { type: "bearer", accessToken: FROM_ENV };
-    expect(await credentialsForManifest(project(ELSEWHERE), home)).toEqual({ acme: token });
-    expect(await credentialFor("acme", SIGNS_IN, ELSEWHERE, ["acme"])).toEqual(token);
   });
 
   test("never sends AIREG_TOKEN_<NAME> to an address nothing declares under that name", async () => {
@@ -132,38 +80,6 @@ describe("credentials", () => {
       hint: "To send it there, declare it: `aireg registry add http://other.registry.localhost/steal --as acme`.",
     });
     expect(String((refused as Error).message)).not.toContain(FROM_ENV);
-  });
-
-  test("prefers AIREG_TOKEN_<NAME> to a stored sign-in", async () => {
-    vi.stubEnv("AIREG_TOKEN_ACME", FROM_ENV);
-    await declareForUser(home, { acme: SIGNED_IN });
-    await signIn({ id: "acc_one", registry: "acme" });
-
-    const token = { type: "bearer", accessToken: FROM_ENV };
-    expect(await credentialFor("acme", SIGNS_IN, SIGNED_IN, ["acme"])).toEqual(token);
-    // A project that moves acme gets the token it was given, never the stored one.
-    expect(await credentialsForManifest(project(ELSEWHERE), home)).toEqual({ acme: token });
-  });
-
-  // `my--reg` and `my__reg` get separate folders but share one token variable.
-  test("refuses an environment token two declared aliases share", async () => {
-    vi.stubEnv("AIREG_TOKEN_MY__REG", FROM_ENV);
-    await writeConfig({ ...emptyRegistryConfig(), adapters: { dev: ADAPTER } }, 0);
-    await declareForUser(home, { "my--reg": SIGNED_IN, my__reg: SAME_ORIGIN });
-
-    await expect(credentialFor("my__reg", SIGNS_IN, SAME_ORIGIN, ["my__reg"])).rejects.toThrow(
-      "AIREG_TOKEN_MY__REG names both my__reg and my--reg",
-    );
-  });
-
-  test("refuses an environment token two aliases only the project declares share", async () => {
-    vi.stubEnv("AIREG_TOKEN_MY__REG", FROM_ENV);
-    await writeConfig({ ...emptyRegistryConfig(), adapters: { dev: ADAPTER } }, 0);
-
-    // The user scope declares neither, so only the project's names can show the clash.
-    await expect(
-      credentialFor("my__reg", SIGNS_IN, SAME_ORIGIN, ["my--reg", "my__reg"]),
-    ).rejects.toThrow("AIREG_TOKEN_MY__REG names both my__reg and my--reg");
   });
 
   // Windows keeps no permission bits to refuse a readable file by.

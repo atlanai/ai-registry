@@ -78,7 +78,7 @@ function newest(found: readonly Tagged[]): Tagged | undefined {
  * A commit no tag names: no leading `v`, so it is SemVer, and a prerelease, so it sorts after
  * the tag it descends from and before the next release.
  */
-export function pseudoVersion(base: Version | undefined, time: Date, commit: string): string {
+function pseudoVersion(base: Version | undefined, time: Date, commit: string): string {
   const suffix = `${stamp(time)}-${commit.slice(0, 12)}`;
   if (base === undefined) return `0.0.0-${suffix}`;
   if (base.prerelease.length > 0) return `${formatVersion(base)}.0.${suffix}`;
@@ -90,7 +90,7 @@ function stamp(time: Date): string {
   return time.toISOString().replace(/[-:T]/g, "").slice(0, 14);
 }
 
-export function readPseudo(version: string): { stamp: string; sha: string } | undefined {
+function readPseudo(version: string): { stamp: string; sha: string } | undefined {
   const match = /(?:^0\.0\.0-|-0\.|\.0\.)(\d{14})-([0-9a-f]{12})$/.exec(version);
   if (match === null || parseVersion(version) === undefined) return undefined;
   return { stamp: match[1] as string, sha: match[2] as string };

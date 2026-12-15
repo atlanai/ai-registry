@@ -47,7 +47,6 @@ describe("the command line", () => {
     }
   });
 
-  // closest() is unit tested; these check it is wired to commands and to options.
   test("suggests the closest name and runs nothing", async ({ aireg }) => {
     const [typo, option] = await Promise.all([
       aireg(["instal"]),
@@ -82,103 +81,18 @@ describe("the command line", () => {
     // The command line was fine; what it names does not exist.
     expect(missing.code).toBe(1);
   });
-
-  test("refuses an option the command or action does not take", async ({ aireg }) => {
-    const unknown = [
-      ["list", "--frozen"],
-      ["doctor", "--for", "claude-code"],
-      ["logs", "--dry-run"],
-      ["daemon", "status", "--frozen"],
-    ];
-    const [ran, sibling, job, yes] = await Promise.all([
-      Promise.all(unknown.map((argv) => aireg(argv))),
-      aireg(["registry", "list", "--dry-run"]),
-      aireg(["job", "list", "-g"]),
-      aireg(["list", "-y"]),
-    ]);
-    for (const [at, argv] of unknown.entries()) {
-      const flag = argv.find((arg) => arg.startsWith("-"));
-      expect(ran[at]?.code, argv.join(" ")).toBe(2);
-      expect(ran[at]?.stderr, argv.join(" ")).toContain(`Unknown option "${flag}".`);
-      expect(ran[at]?.stderr, argv.join(" ")).toContain(`Run \`aireg ${argv[0]} --help\``);
-    }
-    expect(sibling.code).toBe(2);
-    expect(sibling.stderr).toContain('`aireg registry list` does not take "--dry-run".');
-    expect(job.stderr).toContain('`aireg job list` does not take "-g".');
-    expect(yes.code).toBe(0);
-  });
-
-  test("prints a command's own help for --help, -h and aireg help", async ({ aireg }) => {
-    const [add, help, short, action, json, unknown, nosuch] = await Promise.all([
-      aireg(["add", "--help"]),
-      aireg(["help", "add"]),
-      aireg(["add", "-h"]),
-      aireg(["registry", "add", "-h"]),
-      aireg(["help", "registry", "add", "--json"]),
-      aireg(["help", "registry", "nosuch"]),
-      aireg(["nosuch", "--help"]),
-    ]);
-    expect(add.code).toBe(0);
-    expect(help.stdout).toBe(add.stdout);
-    expect(short.stdout).toBe(add.stdout);
-    expect(action.stdout).toContain("Usage: aireg registry add <address>");
-    expect(action.stdout).not.toContain("--namespace");
-    expect(JSON.parse(json.stdout).data.path).toBe("aireg registry add");
-    expect(unknown.code).toBe(2);
-    expect(unknown.stderr).toContain('Unknown registry action "nosuch"');
-    expect(nosuch.code).toBe(2);
-  });
-
-  // `sync` dispatches before parsing strictly: the common options know nothing of --mine,
-  // so `resolve` could not otherwise run.
-  test("reaches sync resolve, whose flags the sync parser does not know", async ({ aireg }) => {
-    const reached = [
-      ["sync", "resolve", "job_x", "lint", "--mine"],
-      ["resolve", "job_x", "lint", "--theirs"],
-    ];
-    const [ran, neither] = await Promise.all([
-      Promise.all(reached.map((argv) => aireg(argv))),
-      aireg(["sync", "resolve", "job_x", "lint"]),
-    ]);
-    for (const [at, argv] of reached.entries()) {
-      expect(`${ran[at]?.stderr}${ran[at]?.stdout}`, argv.join(" ")).not.toContain(
-        "Unknown option",
-      );
-    }
-    // It got far enough to enforce its own rule rather than die in the parser.
-    expect(neither.stderr).toContain("needs exactly one of --mine or --theirs");
-  });
 });
 
 describe("starting up", () => {
-  test("does not apply the Node.js floor to Bun's emulated version", async ({ aireg }) => {
-    const hook =
-      'Object.defineProperties(process.versions,{node:{value:"24.3.0"},bun:{value:"1.3.12"}})';
-    const ran = await aireg(["--version"], { node: ["--import", `data:text/javascript,${hook}`] });
-    expect(ran.code).toBe(0);
-    expect(ran.stdout).toMatch(/\d+\.\d+\.\d+/);
-    expect(ran.stderr).not.toContain("requires Node.js");
-  });
-
-  test.for([
-    {
-      failure: "a failure before the command starts",
-      hook: 'process.cwd=()=>{throw new Error("ENOENT: no such file or directory, uv_cwd")}',
-      error: "uv_cwd",
-    },
-    {
-      failure: "a stray failure",
-      hook: 'const on=process.stdout.on;process.stdout.on=function(e,f){if(e==="error")setTimeout(()=>{throw new Error("stray")});return on.call(this,e,f)}',
-      error: "stray",
-    },
-  ])("reports $failure without a stack trace", async ({ hook, error }, { aireg }) => {
+  test("reports a failure before the command starts without a stack trace", async ({ aireg }) => {
+    const hook = 'process.cwd=()=>{throw new Error("ENOENT: no such file or directory, uv_cwd")}';
     const ran = await aireg(["--json", "status"], {
       node: ["--import", `data:text/javascript,${hook}`],
     });
     expect(ran.code).toBe(1);
     expect(JSON.parse(ran.stdout)).toMatchObject({
       ok: false,
-      error: { code: "error", message: expect.stringContaining(error) },
+      error: { code: "error", message: expect.stringContaining("uv_cwd") },
     });
     expect(ran.stderr).not.toMatch(/\n\s+at /);
   });

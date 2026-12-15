@@ -54,27 +54,16 @@ describe("an installed artifact whose registry blocks it", () => {
     expect(await lockedVersion("lint")).toBe("1.0.0");
     expect(await lockedVersion("format")).toBe("1.1.0");
   });
-
-  test("is kept by sync, which leaves it for you", async () => {
-    const synced = await aireg(["sync"]);
-    const output = `${synced.stdout}${synced.stderr}`;
-    expect(synced.code, output).toBe(3);
-    expect(output).toContain("acme/lint 1.0.0 is blocked (leaks tokens)");
-    expect(await installed("lint")).toContain("lint 1.0.0");
-    expect(await lockedVersion("lint")).toBe("1.0.0");
-  });
 });
 
 describe("adding an artifact its registry withholds", () => {
-  test("refuses a blocked version, even pinned", async () => {
+  test("refuses a blocked version, even pinned, and takes a draft only when pinned", async () => {
     const added = await aireg(["add", "acme/skill/gate@0.1.0", "-y"]);
     expect(added.code).toBe(1);
     expect(added.stderr).toContain(
       "acme/gate 0.1.0 is blocked (leaks tokens), so nothing was installed.",
     );
-  });
 
-  test("takes a draft only when pinned", async () => {
     const unpinned = await aireg(["add", "acme/skill/sketch", "-y"]);
     expect(unpinned.code).toBe(1);
     expect(unpinned.stderr).toContain("acme/sketch 0.1.0 is a draft, so nothing was installed.");
