@@ -16,6 +16,7 @@ import { type Claim, moveAside, surveyClaims } from "./claim.ts";
 import {
   artifactKey,
   classify,
+  LOCAL_WRITES,
   type Overrides,
   outcomeOf,
   type Publishable,
@@ -137,7 +138,7 @@ async function executeScanned(
   const current = await listRun(run, loaded);
   const classification = await classifyRun(run, loaded, current);
   const outcomes = classification.writes
-    ? await applyRun(run, loaded, classification)
+    ? await applyRun(run, { loaded, current }, classification)
     : classification.outcomes;
   return finalizeRun(run.hooks, outcomes);
 }
@@ -327,16 +328,17 @@ async function claims(
 /** The import, publish and write, under one lease. */
 async function applyRun(
   run: SyncRun,
-  loaded: Loaded,
+  first: { loaded: Loaded; current: Scan },
   classification: Classification,
 ): Promise<SyncOutcome[]> {
+  const { loaded } = first;
   const { account, hooks, signal } = run;
   // One lease over the publish and the write, and it waits rather than fails:
   // the expensive half already happened outside it, so the wait is short.
   return withLease(loaded.roots, { wait: true, signal }, async () => {
     // Before the rescan, so the pull links the registry's copy where these sat.
     await moveClaimedAside(classification.claimed, loaded.roots, account.registry, hooks);
-    const rebased = await rebase(run, classification.scoped);
+    const rebased = await rebase(run, classification, first);
     const imported = await importPending(run, classification, rebased);
     // A refused publish must not skip pulls the run already classified.
     const { remote, remoteError, settled } = await publishAndSettle(
@@ -353,7 +355,7 @@ async function applyRun(
       imported.deferred,
       hooks,
     );
-    await writeLocal(run, {
+    const written = await writeLocal(run, {
       scoped: classification.scoped,
       claimed: classification.claimed,
       loaded: rebased.loaded,
@@ -366,7 +368,9 @@ async function applyRun(
     return classification.outcomes.map((item) => {
       const now = imported.settled.get(item) ?? item;
       const answer = settled.get(artifactKey(now.kind, now.artifact));
-      return answer === undefined ? now : { ...now, settled: answer };
+      if (answer !== undefined) return { ...now, settled: answer };
+      // A local write the apply left out changed nothing, so the run must not report it changed.
+      return unwritten(now, written) ? { ...now, settled: "unchanged" } : now;
     });
   });
 }
@@ -390,14 +394,36 @@ async function moveClaimedAside(
   }
 }
 
-// Another lease holder may have written the lock meanwhile, so the plan is rebased on it.
+function unwritten(outcome: SyncOutcome, written: ReadonlySet<string>): boolean {
+  return (
+    outcome.failure === undefined &&
+    LOCAL_WRITES.includes(outcome.operation) &&
+    !written.has(outcome.artifact)
+  );
+}
+
+/**
+ * The plan, on the lock as it is inside the lease. The registry is read again only when another
+ * lease holder wrote the scope or a copy moved aside: a second read moments later can disagree
+ * with the first, and then the run would report changes it never makes, every run.
+ */
 async function rebase(
   run: SyncRun,
-  scoped: Scoped,
+  { scoped, claimed }: Classification,
+  first: { loaded: Loaded; current: Scan },
 ): Promise<{ loaded: Loaded; current: Scan; writes: ReadonlySet<string> }> {
-  const loaded = await load(run.common, run.work.root);
-  const current = await run.rescan(loaded);
+  const fresh = await load(run.common, run.work.root);
+  const stale = claimed.length > 0 || !sameScope(first.loaded, fresh);
+  const loaded = stale ? fresh : first.loaded;
+  const current = stale ? await run.rescan(fresh) : first.current;
   return { loaded, current, writes: classifyScan(run, scoped, current).writes };
+}
+
+function sameScope(before: Loaded, after: Loaded): boolean {
+  return (
+    JSON.stringify(before.manifest) === JSON.stringify(after.manifest) &&
+    JSON.stringify(before.lock) === JSON.stringify(after.lock)
+  );
 }
 
 // After the pull, a name the registry publishes is in the lock, so a colliding import is
@@ -560,7 +586,8 @@ async function publishAndSettle(
   return { remote, remoteError, settled };
 }
 
-async function writeLocal(run: SyncRun, write: LocalWrite): Promise<void> {
+/** The names the apply step was given, so the run reports only what it wrote. */
+async function writeLocal(run: SyncRun, write: LocalWrite): Promise<ReadonlySet<string>> {
   const { common, work, signal, hooks, overrides, account } = run;
   const { remote, refreshed } = write;
   // A remote mutation changes what is on disk, so the apply step follows the fresh scan.
@@ -591,6 +618,7 @@ async function writeLocal(run: SyncRun, write: LocalWrite): Promise<void> {
     hooks,
   });
   await takeTheirs(overrides, current, loaded.roots, account.registry, hooks);
+  return names;
 }
 
 /** Folder rows live only in memory until the write, so they cross the reload. */
