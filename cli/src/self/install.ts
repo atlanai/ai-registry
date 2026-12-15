@@ -25,6 +25,7 @@ import {
   cliRoot,
   currentLink,
   shimPath,
+  stableBin,
   versionBin,
   versionDir,
 } from "#core/release/layout.ts";
@@ -33,6 +34,7 @@ import { ensureHome } from "#core/store/paths.ts";
 import { VERSION } from "#core/version.ts";
 
 const WINDOWS = process.platform === "win32";
+const MACOS = process.platform === "darwin";
 
 export async function installedVersion(env: NodeJS.ProcessEnv = process.env): Promise<string> {
   try {
@@ -95,6 +97,23 @@ async function goLive(version: string, bin: string, env: NodeJS.ProcessEnv): Pro
 async function activate(version: string, env: NodeJS.ProcessEnv): Promise<void> {
   await pointCurrent(version, env);
   await writeShims(version, env);
+  if (MACOS) await placeStable(version, env);
+}
+
+/**
+ * Renamed over, never written through: a running daemon keeps its old file, and the kernel's
+ * signature cache never sees changed bytes at a known inode. APFS clones it for free.
+ */
+async function placeStable(version: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const stable = stableBin(env);
+  const staged = `${stable}.${process.pid}.tmp`;
+  try {
+    await copyFile(versionBin(version, env), staged, constants.COPYFILE_FICLONE);
+    await chmod(staged, EXECUTABLE);
+    await rename(staged, stable);
+  } finally {
+    await rm(staged, { force: true });
+  }
 }
 
 /**

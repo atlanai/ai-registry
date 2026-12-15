@@ -9,7 +9,7 @@ import { DAEMON_STDERR_FILE, logPath } from "#core/log/sink.ts";
 import { exec } from "#core/process.ts";
 import { DAEMON_FLAG, HOME_DIR } from "#core/product.ts";
 import { launchArgv, runningEntry } from "#core/release/launch.ts";
-import { cliRoot, currentBin, shimPath } from "#core/release/layout.ts";
+import { cliRoot, currentBin, shimPath, stableBin } from "#core/release/layout.ts";
 import { toolHome } from "#core/store/paths.ts";
 import { homeIdentity } from "#daemon/rpc/endpoint.ts";
 import { launchdBackend } from "./launchd.ts";
@@ -104,11 +104,13 @@ function real(path: string): string | undefined {
 export const NO_EXECUTABLE = "aireg cannot find its own executable, so it cannot start the daemon.";
 
 /**
- * Pruning deletes versioned directories, so name a path every update relinks: the signed
- * binary under `current` (trusted over a script), else the shim or the Windows copy.
+ * Pruning deletes versioned directories, so name a path every update keeps: on macOS the fixed
+ * copy its privacy grants stay with, else the signed binary under `current`, the shim or the
+ * Windows copy.
  */
 function stableEntry(entry: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
   if (!isWithin(cliRoot(env), entry)) return entry;
+  if (platform === "darwin" && existsSync(stableBin(env))) return stableBin(env);
   // On Windows `current` is a file naming the version, so only the copy is stable there.
   if (platform !== "win32" && existsSync(currentBin(env))) return currentBin(env);
   return existsSync(shimPath(env)) ? shimPath(env) : entry;
@@ -150,18 +152,19 @@ export async function enableAutostart(
 }
 
 /**
- * Moves a definition that runs this install's shim onto the binary `serviceSpec` names now,
- * from the manager's next start. Never turns autostart on, and leaves one that is off alone.
+ * Moves a definition that runs this install's shim or `current` onto the binary `serviceSpec`
+ * names now, from the manager's next start. Never turns autostart on, and leaves one that is off alone.
  */
 export async function refreshAutostart(options: AutostartOptions = {}): Promise<boolean> {
   const env = options.env ?? process.env;
   const backend = backendFor(options);
   if (backend === undefined) return false;
   const program = serviceSpec(options).daemon[0];
-  if (program === undefined || program !== currentBin(env)) return false;
+  if (program !== currentBin(env) && program !== stableBin(env)) return false;
   const state = await backend.state();
   if (!state.registered || !state.loaded || state.current) return false;
-  if (!(await backend.starts(shimPath(env)))) return false;
+  if (!(await backend.starts(shimPath(env))) && !(await backend.starts(currentBin(env))))
+    return false;
   await backend.rewrite();
   return true;
 }
