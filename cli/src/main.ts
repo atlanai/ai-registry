@@ -171,6 +171,9 @@ async function dispatch(
     // A daemon outlives whatever started it, so it must not keep that
     // process's directory: one it cannot read fails every `process.cwd()`.
     process.chdir(homedir());
+    const { runHandoff, stableHandoff } = await import("#daemon/stable-launch.ts");
+    const handoff = stableHandoff();
+    if (handoff !== undefined) return (await runHandoff(handoff)) as ExitCode;
     const { runDaemon } = await import("#daemon/runtime.ts");
     return (await runDaemon(VERSION)) as ExitCode;
   }

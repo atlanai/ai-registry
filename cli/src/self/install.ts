@@ -20,6 +20,7 @@ import { AiregError, ErrorCode } from "#core/errors.ts";
 import { writeAtomic } from "#core/fs/atomic.ts";
 import { isMissing } from "#core/fs/path.ts";
 import { canonical } from "#core/fs/realpath.ts";
+import { executableFile } from "#core/product.ts";
 import {
   binDir,
   cliRoot,
@@ -97,7 +98,16 @@ async function goLive(version: string, bin: string, env: NodeJS.ProcessEnv): Pro
 async function activate(version: string, env: NodeJS.ProcessEnv): Promise<void> {
   await pointCurrent(version, env);
   await writeShims(version, env);
-  if (MACOS) await placeStable(version, env);
+  // Best effort: a stale copy still hands off to `current`, and none leaves the service on it.
+  if (MACOS && stableMovesTo(version)) await placeStable(version, env).catch(() => undefined);
+}
+
+/**
+ * The fixed macOS copy only moves forward, so it is always a build that hands the daemon to
+ * `current`; a rollback to one from before that would leave the daemon on the fixed copy.
+ */
+export function stableMovesTo(version: string, running: string = VERSION): boolean {
+  return gte(version, running);
 }
 
 /**
@@ -257,10 +267,11 @@ export function versionsToPrune(versions: readonly string[], keep = 2): string[]
 
 export async function pruneOld(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const current = await installedVersion(env);
-  // An installer killed mid-download leaves its staging folder behind; one that will not go
+  // An installer killed mid-download or mid-copy leaves its staging behind; one that will not go
   // now is tried again on the next update.
+  const staged = `${executableFile()}.`;
   for (const entry of await readdir(cliRoot(env))) {
-    if (entry.startsWith(".incoming-")) {
+    if (entry.startsWith(".incoming-") || (entry.startsWith(staged) && entry.endsWith(".tmp"))) {
       await rm(join(cliRoot(env), entry), { recursive: true, force: true }).catch(() => undefined);
     }
   }
