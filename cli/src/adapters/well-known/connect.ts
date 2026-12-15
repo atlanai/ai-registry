@@ -167,7 +167,12 @@ async function fetchBytes(
   const signal = AbortSignal.any([context.signal, AbortSignal.timeout(context.limits.timeoutMs)]);
   let response: Response;
   try {
-    response = await fetch(url, { signal, credentials: "omit", redirect: "follow" });
+    response = await fetch(url, {
+      signal,
+      credentials: "omit",
+      redirect: "follow",
+      ...(context.userAgent === undefined ? {} : { headers: { "user-agent": context.userAgent } }),
+    });
   } catch (error) {
     if (context.signal.aborted) throw error;
     throw fail("unavailable", `Could not read ${url.href}: ${messageOf(error)}.`);

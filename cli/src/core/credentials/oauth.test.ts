@@ -3,11 +3,13 @@ import { createServer, get, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, test } from "vitest";
 import type { Credential } from "#adapter/index.ts";
+import { userAgent } from "#core/user-agent.ts";
 import { type SignInPrompt, signInWithOAuth } from "./oauth.ts";
 
 interface Stub {
   issuer: string;
   exchanged: URLSearchParams[];
+  agents: [string, string | undefined][];
   close(): Promise<void>;
 }
 
@@ -23,8 +25,11 @@ interface StubOptions {
 async function stub(options: StubOptions = {}): Promise<Stub> {
   const challenges = new Map<string, string>();
   const exchanged: URLSearchParams[] = [];
+  const agents: [string, string | undefined][] = [];
   const server: Server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", issuer);
+    if (url.pathname !== "/oauth/authorize")
+      agents.push([url.pathname, request.headers["user-agent"]]);
     if (url.pathname === "/.well-known/oauth-authorization-server") {
       response.writeHead(200, { "content-type": "application/json" }).end(
         JSON.stringify({
@@ -78,6 +83,7 @@ async function stub(options: StubOptions = {}): Promise<Stub> {
   return {
     issuer,
     exchanged,
+    agents,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }
@@ -169,6 +175,15 @@ describe("signInWithOAuth", () => {
     expect(new URL(page.url).pathname).toBe("/done");
     expect(page.headers.get("cache-control")).toBe("no-store");
     expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
+  test("identifies aireg to the sign-in server", async () => {
+    server = await stub();
+    await signInWithOAuth({ issuer: server.issuer, clientId: "client-1" }, browser(), never, keep);
+    expect(server.agents).toEqual([
+      ["/.well-known/oauth-authorization-server", userAgent()],
+      ["/oauth/token", userAgent()],
+    ]);
   });
 
   test("says the person declined, and never the server's own words", async () => {

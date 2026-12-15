@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { AdapterError, type Envelope, type SourceAdapter } from "#adapter/index.ts";
 import { ENVELOPE_API_VERSION } from "#adapter/spec/types.ts";
-import { resolveArtifacts } from "./connect.ts";
+import { userAgent } from "#core/user-agent.ts";
+import { hostServices, resolveArtifacts } from "./connect.ts";
 
 /** Composed by hand, not built: these listings are meant to be malformed. */
 function serving(files: { path: string; locator?: string }[]): SourceAdapter {
@@ -137,5 +138,11 @@ describe("what the client refuses from an adapter", () => {
     expect(listing.listed).toHaveLength(1);
     // A registry with no namespaces files an artifact under its own name.
     expect(listing.listed[0]?.path).toBe("artifacts/lint/skill/lint");
+  });
+});
+
+describe("hostServices", () => {
+  test("hands every adapter the User-Agent aireg sends itself", () => {
+    expect(hostServices("probe").userAgent).toBe(userAgent());
   });
 });

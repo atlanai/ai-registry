@@ -209,6 +209,11 @@ export interface SourceContext {
   limits: SourceLimits;
   /** Keeps run counters honest whatever transport the adapter uses. */
   onBytes: (count: number) => void;
+  /**
+   * The User-Agent aireg sends, such as `aireg/0.2.0 (darwin 25.6.0; arm64) node/24.11.0`, for an adapter
+   * to send on its own requests, alone or followed by its own product token. Absent on older aireg.
+   */
+  userAgent?: string | undefined;
   /** This adapter's own folder, kept between runs and made on first ask; deleting it costs a refetch. */
   cacheDir(): string;
   /** Waits until no other aireg process holds `key`, then runs `run`: one writer per folder, say. */

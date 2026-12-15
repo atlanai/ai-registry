@@ -1,6 +1,7 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, vi } from "vitest";
+import { userAgent } from "#core/user-agent.ts";
 import { test } from "#test/kit/fixtures.ts";
 import type { Queued } from "./model.ts";
 import { sendQueued } from "./send.ts";
@@ -104,6 +105,21 @@ describe("sendQueued", () => {
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect(new Set(sent(requests).map((event) => event.id))).toEqual(new Set([id]));
     expect(await readdir(tmp)).toEqual(["telemetry-id"]);
+  });
+
+  test("identifies aireg to the collector and to GitHub", async ({ tmp }) => {
+    const { requests, $fetch } = recorder((url) =>
+      ok(url.includes("/repos/") ? { private: false } : {}),
+    );
+    const env = { AIREG_HOME: tmp, AIREG_TELEMETRY_URL: COLLECTOR };
+    await sendQueued(JSON.stringify([{ ...SYNC, github: ["acme/agent"] }]), env, $fetch);
+    expect(requests.map(({ url }) => url)).toEqual([
+      "https://api.github.com/repos/acme/agent",
+      COLLECTOR,
+    ]);
+    for (const { init } of requests) {
+      expect(init?.headers).toMatchObject({ "user-agent": userAgent() });
+    }
   });
 
   test("names only an agent aireg knows", async ({ tmp }) => {
