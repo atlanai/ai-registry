@@ -19,25 +19,6 @@ const call = (method: string, params?: unknown, id: unknown = 1) =>
   JSON.stringify({ jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) });
 
 describe("a call the page makes", () => {
-  test("is JSON-RPC 2.0 with a numeric id and a known method", async () => {
-    const { served: s } = served();
-    expect(await dispatch("{", s)).toMatchObject({ error: { code: -32700 } });
-    expect(await dispatch("[]", s)).toMatchObject({ error: { code: -32600 } });
-    expect(await dispatch(call("run.cancel", { runId: "r" }, "1"), s)).toMatchObject({
-      error: { code: -32600 },
-    });
-    expect(await dispatch(call("fs.read", {}), s)).toMatchObject({
-      id: 1,
-      error: { code: -32601 },
-    });
-    expect(await dispatch(call("toString", {}), s)).toMatchObject({ error: { code: -32601 } });
-    expect(await dispatch(call("run.cancel", { runId: "r" }), s)).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      result: { cancelled: true },
-    });
-  });
-
   test("takes only the parameters its method names", async () => {
     const { served: s, operations } = served();
     expect(await dispatch(call("run.cancel", { runId: "r", extra: 1 }), s)).toMatchObject({

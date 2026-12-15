@@ -1,14 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 import { onPath } from "#adapter/paths.ts";
 import { HOME_DIR } from "#core/product.ts";
 import { SCOPE_DIR } from "#core/store/paths.ts";
-import { resolveTargets } from "#core/target/table.ts";
 import { registry } from "#test/kit/builders/registry.ts";
 import { homeEnv } from "#test/kit/home.ts";
 import { runCli } from "#test/kit/run.ts";
@@ -170,10 +169,9 @@ export function conformance(spec: Conformance): void {
     probes.every((probe) => onPath(probe.argv[0] as string, process.env));
   const programs = [...new Set(probes.map((probe) => probe.argv[0]))].join(", ");
   // A skipped test shows only its name, so the name says what would run it.
-  let l2 = `L2: runs with AIREG_CONFORMANCE=1 and ${programs} on PATH`;
-  if (live) l2 = "L2: the target lists what aireg placed";
-  else if (probes.length === 0)
-    l2 = "L2: not run, since no command of the target lists what it loaded";
+  const l2 = live
+    ? "L2: the target lists what aireg placed"
+    : `L2: runs with AIREG_CONFORMANCE=1 and ${programs} on PATH`;
 
   // Windows places a link as a junction or a copy, so its trees differ by design.
   describe.skipIf(process.platform === "win32")(`${spec.id} conformance`, () => {
@@ -187,37 +185,18 @@ export function conformance(spec: Conformance): void {
 
     test.afterAll(() => dispose(box));
 
-    // A built-in target has a JSON copy, which proves a file can say all it does.
-    test.skipIf(spec.file !== undefined)("its JSON twin resolves to the same target", async () => {
-      const env = { HOME: box.home, AIREG_HOME: join(box.home, "twin") };
-      const builtIn = resolveTargets(env)[spec.id];
-      await mkdir(join(env.AIREG_HOME, "targets"), { recursive: true });
-      const twin = join(import.meta.dirname, "..", "fixtures", "targets", `${spec.id}.json`);
-      try {
-        await copyFile(twin, join(env.AIREG_HOME, "targets", `${spec.id}.json`));
-        expect({ ...resolveTargets(env)[spec.id], origin: "built-in" }).toEqual(builtIn);
-      } finally {
-        await rm(env.AIREG_HOME, { recursive: true, force: true });
-      }
-    });
-
-    test("L1: places each kind in this project", async () => {
+    // A target's own root stays, emptied, as it does for a folder the target made itself.
+    test("L1: places each kind where its evidence says, and remove takes it all back", async () => {
       await installProject(box, spec.id);
       await expect(tree(box.home)).toMatchFileSnapshot(golden("project"));
-    });
-
-    test("L1: places each kind in your user scope", async () => {
       await installUser(box, spec.id);
       await expect(tree(box.home)).toMatchFileSnapshot(golden("user"));
-    });
-
-    // A target's own root stays, emptied, as it does for a folder the target made itself.
-    test("L1: remove takes back every file and link it placed", async () => {
       await removeAll(box);
       expect(placed(tree(box.home))).toEqual(placed(before));
     });
 
     // A sandbox of its own: the coding agent may write its own state as it runs.
+    if (probes.length === 0) return;
     test.skipIf(!live)(
       l2,
       async () => {

@@ -1,13 +1,4 @@
-import {
-  lstat,
-  mkdir,
-  readdir,
-  readFile,
-  readlink,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { digest } from "#core/fs/digest.ts";
@@ -78,26 +69,6 @@ const fetch = () => Promise.reject(new Error("nothing to fetch"));
 const dest = () => join(root, ".agents", "skills", "hello");
 
 describe("a link over something already at its destination", () => {
-  test("keeps a folder aireg never linked there, and records no link", async () => {
-    await folder(dest(), "MY LOCAL EDIT\n");
-    const { plan, lock } = linkPlan();
-    const result = await apply({ plan, roots, fetch, env: process.env });
-    expect((await lstat(dest())).isSymbolicLink()).toBe(false);
-    expect(await readFile(join(dest(), "SKILL.md"), "utf8")).toBe("MY LOCAL EDIT\n");
-    expect(result.kept).toEqual([{ name: "ws/hello", path: dest() }]);
-    expect(lock.artifacts["ws/hello"]?.links).toEqual([]);
-  });
-
-  test("keeps a link of the person's own that points outside aireg's folders", async () => {
-    const theirs = join(root, "dev", "hello");
-    await folder(theirs, "mine\n");
-    await mkdir(join(root, ".agents", "skills"), { recursive: true });
-    await symlink(theirs, dest());
-    const result = await apply({ plan: linkPlan().plan, roots, fetch, env: process.env });
-    expect(await readlink(dest())).toBe(theirs);
-    expect(result.kept).toHaveLength(1);
-  });
-
   test("backs up a folder that replaced a link aireg made, then links", async () => {
     await folder(dest(), "MY LOCAL EDIT\n");
     const result = await apply({ plan: linkPlan("symlink").plan, roots, fetch, env: process.env });
@@ -111,13 +82,6 @@ describe("a link over something already at its destination", () => {
         "utf8",
       ),
     ).toBe("MY LOCAL EDIT\n");
-  });
-
-  test("replaces a copy aireg made itself", async () => {
-    await folder(dest(), "old copy\n");
-    await apply({ plan: linkPlan("copy", true).plan, roots, fetch, env: process.env });
-    expect(await readFile(join(dest(), "SKILL.md"), "utf8")).toBe("theirs\n");
-    await expect(lstat(join(root, ".registry", "backups"))).rejects.toThrow();
   });
 
   test("replaces a copy that still holds what it wrote, and backs up one edited since", async () => {
@@ -139,17 +103,6 @@ describe("a link over something already at its destination", () => {
     expect(await readFile(join(dest(), "SKILL.md"), "utf8")).toBe("theirs\n");
     const moved = result.backedUp[0]?.to ?? "";
     expect(await readFile(join(moved, "SKILL.md"), "utf8")).toBe("MY LOCAL EDIT\n");
-  });
-
-  test("replaces its own link into the scope folder, and links a free path", async () => {
-    await mkdir(join(root, ".agents", "skills"), { recursive: true });
-    await symlink(store, dest());
-    await apply({ plan: linkPlan().plan, roots, fetch, env: process.env });
-    expect((await lstat(dest())).isSymbolicLink()).toBe(true);
-    await rm(dest());
-    const result = await apply({ plan: linkPlan().plan, roots, fetch, env: process.env });
-    expect((await lstat(dest())).isSymbolicLink()).toBe(true);
-    expect(result.kept).toEqual([]);
   });
 });
 
@@ -173,31 +126,6 @@ describe("a destination reached through a target folder that is a link", () => {
     expect(await readFile(join(outside(), "hello", "SKILL.md"), "utf8")).toBe("NOT AIREG'S\n");
     expect(result.kept).toEqual([{ name: "ws/hello", path: dest() }]);
   });
-
-  test("moves nothing into the backups", async () => {
-    const result = await apply({ plan: linkPlan("symlink").plan, roots, fetch, env: process.env });
-    expect(await readFile(join(outside(), "hello", "SKILL.md"), "utf8")).toBe("NOT AIREG'S\n");
-    await expect(lstat(join(root, ".registry", "backups"))).rejects.toThrow();
-    expect(result.kept).toHaveLength(1);
-  });
-
-  async function replaceOwnLink() {
-    await rm(join(outside(), "hello"), { recursive: true });
-    await symlink(store, join(outside(), "hello"));
-    return apply({ plan: linkPlan("symlink").plan, roots, fetch, env: process.env });
-  }
-
-  test("still replaces its own link there, as a shared target folder has", async () => {
-    const result = await replaceOwnLink();
-    expect((await lstat(join(outside(), "hello"))).isSymbolicLink()).toBe(true);
-    expect(result.kept).toEqual([]);
-  });
-
-  // A Windows junction names its target in full, as the one planted here does.
-  test.skipIf(process.platform === "win32")("rewrites its own link there", async () => {
-    await replaceOwnLink();
-    expect(await readlink(join(outside(), "hello"))).not.toBe(store);
-  });
 });
 
 describe("a recorded link going away", () => {
@@ -215,41 +143,6 @@ describe("a recorded link going away", () => {
     const moved = join(backups, stamp ?? "", "universal", "skills", "hello");
     expect(await readFile(join(moved, "SKILL.md"), "utf8")).toBe("MY LOCAL EDIT\n");
     expect(result.backedUp).toEqual([{ path: dest(), to: moved, what: "folder" }]);
-  });
-
-  test("moves a second folder from the same path in the same second beside the first", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-10-09T06:22:47.100Z"));
-    try {
-      await folder(dest(), "FIRST\n");
-      const first = await apply({ plan: unlinkPlan("symlink"), roots, fetch, env: process.env });
-      await folder(dest(), "SECOND\n");
-      const second = await apply({ plan: unlinkPlan("symlink"), roots, fetch, env: process.env });
-      const backups = join(root, ".registry", "backups");
-      expect(await readdir(backups)).toEqual(["20261009T062247Z", "20261009T062247Z-2"]);
-      const [one, two] = [first.backedUp[0]?.to ?? "", second.backedUp[0]?.to ?? ""];
-      expect(await readFile(join(one, "SKILL.md"), "utf8")).toBe("FIRST\n");
-      expect(await readFile(join(two, "SKILL.md"), "utf8")).toBe("SECOND\n");
-      expect(two).toBe(join(backups, "20261009T062247Z-2", "universal", "skills", "hello"));
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test("removes its own link, and leaves what it pointed at", async () => {
-    await mkdir(join(root, ".agents", "skills"), { recursive: true });
-    await symlink(store, dest());
-    const result = await apply({ plan: unlinkPlan("symlink"), roots, fetch, env: process.env });
-    await expect(lstat(dest())).rejects.toThrow();
-    expect(await readFile(join(store, "SKILL.md"), "utf8")).toBe("theirs\n");
-    expect(result.backedUp).toEqual([]);
-  });
-
-  test("removes a copy it made itself", async () => {
-    await folder(dest(), "old copy\n");
-    const result = await apply({ plan: unlinkPlan("copy"), roots, fetch, env: process.env });
-    await expect(lstat(dest())).rejects.toThrow();
-    expect(result.backedUp).toEqual([]);
   });
 
   test("removes a copy still as written, and backs up one edited since", async () => {

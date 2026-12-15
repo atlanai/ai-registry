@@ -118,32 +118,4 @@ describe("setting up a project in one command", () => {
     const left = await aireg(["remove", "--all", "--dry-run"], { cwd: project });
     expect(left.stderr).not.toContain("which a job publishes");
   }, 120_000);
-
-  test("imports an agent and publishes it into the registry", async () => {
-    const project = join(root, "importing");
-    await mkdir(join(project, ".claude", "agents"), { recursive: true });
-    await git.init(project);
-    await writeFile(
-      join(project, ".claude", "agents", "helper.md"),
-      "---\nname: helper\ndescription: Helps.\n---\nHelp.\n",
-    );
-    const setup = await aireg(
-      [
-        "init",
-        "--registry",
-        join(root, "registry"),
-        "--as",
-        "team",
-        "--publish-to",
-        "team/platform",
-        "--import",
-        "claude",
-        "--yes",
-      ],
-      { cwd: project },
-    );
-    expect(setup.code, `${setup.stdout}\n${setup.stderr}`).toBe(0);
-    const published = join(root, "registry", "artifacts", "platform", "agent", "helper", "0.1.0");
-    expect(existsSync(join(published, "AGENT.md"))).toBe(true);
-  }, 120_000);
 });

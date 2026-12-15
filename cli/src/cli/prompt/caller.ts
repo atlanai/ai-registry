@@ -12,7 +12,7 @@ const OTHER_SIGNALS: readonly { agent: string; checks: readonly CallerCheck[] }[
   { agent: "replit", checks: ["REPL_ID"] },
 ];
 
-export const SIGNALS = [...CALLER_SIGNALS, ...OTHER_SIGNALS];
+const SIGNALS = [...CALLER_SIGNALS, ...OTHER_SIGNALS];
 
 /** Every check in the order it is tried: an exact value or a marker file before a bare variable. */
 export const CHECKS: readonly { agent: string; check: CallerCheck }[] = SIGNALS.flatMap((signal) =>

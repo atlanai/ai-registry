@@ -23,7 +23,7 @@ const RESOLUTION_OPERATION: Record<ConflictResolution, SyncOperation> = {
 const RESOLUTIONS = Object.keys(RESOLUTION_OPERATION) as ConflictResolution[];
 
 /** `theirs` replaces whatever differs here; `mine` needs an edit here to publish. */
-export function resolvable(
+function resolvable(
   artifact: { operation: string; disposition: Disposition } | undefined,
   wanted: ConflictResolution,
 ): boolean {

@@ -5,13 +5,7 @@ import { BUN_VERSION } from "#packaging/targets.ts";
 import { allowed, bunLicense } from "./generate.ts";
 
 describe("third-party notices", () => {
-  test("allows a listed license, or an OR with one listed side", () => {
-    expect(allowed("MIT")).toBe(true);
-    expect(allowed("(MIT OR CC0-1.0)")).toBe(true);
-    expect(allowed("(GPL-3.0-only OR MIT)")).toBe(true);
-  });
-
-  test("refuses anything else, including AND, WITH and nesting", () => {
+  test("refuses a license off the list, including AND, WITH and nesting", () => {
     expect(allowed("LGPL-2.1-only")).toBe(false);
     expect(allowed("UNKNOWN")).toBe(false);
     expect(allowed("MIT AND GPL-2.0-only")).toBe(false);

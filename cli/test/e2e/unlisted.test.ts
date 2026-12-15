@@ -45,7 +45,7 @@ async function lockedNames(project: string): Promise<string[]> {
 }
 
 describe("a registry that stops listing an installed artifact", () => {
-  test("keeps it when another is added or it is updated, and names the command that removes it", async ({
+  test("keeps it through add, update and sync, and names the command that removes it", async ({
     aireg,
     project,
     tmp,
@@ -67,6 +67,10 @@ describe("a registry that stops listing an installed artifact", () => {
     expect(update.stderr).toContain('acme no longer lists "tools/notes", so it was kept.');
     expect(existsSync(skill(project, "notes"))).toBe(true);
     expect(await lockedNames(project)).toEqual(["extra", "lint", "tools/format", "tools/notes"]);
+    const synced = await aireg(["sync"]);
+    expect(synced.code).toBe(3);
+    expect(`${synced.stdout}${synced.stderr}`).toContain("acme no longer lists it");
+    expect(existsSync(skill(project, "notes"))).toBe(true);
 
     // The hint, run as printed, still takes it out.
     const removed = await aireg(["remove", "tools/notes", "-y"]);
@@ -76,44 +80,5 @@ describe("a registry that stops listing an installed artifact", () => {
     const again = await aireg(["update", "-y"]);
     expect(again.code, again.stderr).toBe(0);
     expect(again.stderr).not.toContain("no longer lists");
-  });
-
-  test("keeps everything when the listing is empty", async ({ aireg, project, tmp }) => {
-    const market = join(tmp, "market");
-    await installed(aireg, project, market);
-    await listOnly(market, () => false);
-
-    const update = await aireg(["update", "-y"]);
-    expect(update.code).toBe(1);
-    expect(update.stderr).toContain('acme lists no artifacts now, so "lint" was kept');
-    expect(update.stderr).toContain(
-      "Run `aireg remove lint`, `aireg remove tools/format` and `aireg remove tools/notes` to take them out.",
-    );
-    for (const name of ["lint", "format", "notes"]) {
-      expect(existsSync(skill(project, name))).toBe(true);
-    }
-    expect(await lockedNames(project)).toEqual(["lint", "tools/format", "tools/notes"]);
-  });
-
-  test("is left for you by sync and by a background job", async ({ aireg, project, tmp }) => {
-    const market = join(tmp, "market");
-    await installed(aireg, project, market);
-    await listOnly(market, (name) => name !== "notes");
-    const synced = await aireg(["sync"]);
-    expect(synced.code).toBe(3);
-    expect(`${synced.stdout}${synced.stderr}`).toContain("acme no longer lists it");
-    expect(existsSync(skill(project, "notes"))).toBe(true);
-
-    const added = await aireg(["job", "add", "--registry", "acme"]);
-    expect(added.code, added.stderr).toBe(0);
-    const state = async () => {
-      const runs = JSON.parse((await aireg(["job", "runs", "--json"])).stdout) as {
-        data: { runs: { state: string }[] };
-      };
-      return runs.data.runs[0]?.state;
-    };
-    await expect.poll(state, { interval: 200, timeout: 20_000 }).toBe("attention");
-    expect(existsSync(skill(project, "notes"))).toBe(true);
-    expect(await lockedNames(project)).toEqual(["lint", "tools/format", "tools/notes"]);
   });
 });

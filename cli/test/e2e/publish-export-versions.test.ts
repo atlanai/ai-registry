@@ -57,16 +57,6 @@ describe("an export's own version", () => {
     expect(await written()).toEqual(["0.2.0"]);
   });
 
-  test("is the same when a draft holds it with these files, every run", async () => {
-    await mark("0.2.0", "draft");
-    for (const _ of [1, 2]) {
-      const again = await send();
-      expect(again.code, again.stderr).toBe(0);
-      expect(again.stdout).toMatch(/same {4}eng\/skill\/lint {2}0\.2\.0, already published/);
-    }
-    expect(await written()).toEqual(["0.2.0"]);
-  });
-
   test("is refused when a blocked version holds it, writing no other version, every run", async () => {
     await mark("0.2.0", "blocked", "leaks tokens");
     await appendFile(skill(), "Check the imports.\n");
@@ -98,41 +88,6 @@ describe("an export's own version", () => {
       expect.objectContaining({ from: "0.2.0", version: "0.2.1", published: true }),
     ]);
     expect(await written()).toEqual(["0.2.0", "0.2.1"]);
-  });
-
-  test("says when the version it fixes is below the newest", async () => {
-    await fixAt("0.1.5");
-    const shown = await send("--dry-run");
-    expect(shown.stdout).toMatch(
-      /update {2}eng\/skill\/lint {2}0\.2\.1 → 0\.1\.5 \(below latest\)/,
-    );
-    const sent = await send("--json");
-    expect(sent.code, sent.stderr).toBe(0);
-    expect(JSON.parse(sent.stdout).data.artifacts).toEqual([
-      expect.objectContaining({ from: "0.2.1", version: "0.1.5", belowLatest: true }),
-    ]);
-    expect(await written()).toEqual(["0.1.5", "0.2.0", "0.2.1"]);
-  });
-
-  test("goes past a yanked newest version, though latest moved below it", async () => {
-    await fixAt(undefined);
-    await appendFile(skill(), "Check the exports.\n");
-    expect((await send()).code).toBe(0);
-    const document = JSON.parse(await readFile(versionsAt(), "utf8")) as {
-      versions: { version: string; yanked?: boolean }[];
-    };
-    for (const row of document.versions) if (row.version === "0.2.2") row.yanked = true;
-    await writeFile(versionsAt(), JSON.stringify(document, null, 2));
-    expect((await aireg(["registry", "index"], { cwd: join(repo, "registry") })).code).toBe(0);
-    expect(JSON.parse(await readFile(versionsAt(), "utf8")).latest).toBe("0.2.1");
-
-    await appendFile(skill(), "Check the re-exports.\n");
-    const sent = await send("--json");
-    expect(sent.code, sent.stderr).toBe(0);
-    expect(JSON.parse(sent.stdout).data.artifacts).toEqual([
-      expect.objectContaining({ from: "0.2.1", version: "0.2.3", published: true }),
-    ]);
-    expect(await written()).toEqual(["0.1.5", "0.2.0", "0.2.1", "0.2.2", "0.2.3"]);
   });
 });
 

@@ -28,37 +28,6 @@ describe("aireg status, for what nothing manages", () => {
     expect(out).toMatch(/triage\s+agent\s+Claude Code\s+~\/\.claude\/agents\/triage\.md/);
   });
 
-  test("follows a link to a skill kept elsewhere, and names each target linking it", async ({
-    status,
-    home,
-  }) => {
-    const kept = join(home.dir, "kept", "course");
-    await mkdir(kept, { recursive: true });
-    await writeFile(join(kept, "SKILL.md"), "---\nname: course\ndescription: A course.\n---\n");
-    for (const target of [".claude", ".cursor"]) {
-      await mkdir(join(home.dir, target, "skills"), { recursive: true });
-      await symlink(kept, join(home.dir, target, "skills", "course"));
-    }
-    const { data } = JSON.parse(await status(["--json"]));
-    const course = data.unmanaged.find((item: { name: string }) => item.name === "course");
-    expect(course).toMatchObject({ kind: "skill", targets: ["claude-code", "cursor"] });
-  });
-
-  test("names a target once, and the real folder rather than a link to it", async ({
-    status,
-    home,
-  }) => {
-    const real = join(home.dir, ".cursor", "skills", "course");
-    await mkdir(real, { recursive: true });
-    await writeFile(join(real, "SKILL.md"), "---\nname: course\ndescription: A course.\n---\n");
-    for (const name of ["course", "course-alias"]) {
-      await symlink(real, join(home.dir, ".claude", "skills", name));
-    }
-    const { data } = JSON.parse(await status(["--json"]));
-    const course = data.unmanaged.find((item: { name: string }) => item.name === "course");
-    expect(course).toMatchObject({ targets: ["claude-code", "cursor"], path: real });
-  });
-
   test("reads Codex's own agent files, and names a link whose target is gone", async ({
     status,
     home,

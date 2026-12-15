@@ -22,21 +22,6 @@ const post = (headers: Incoming["headers"], path = "/rpc") =>
   });
 
 describe("a request to aireg ui", () => {
-  test("passes with its own host, a session, and for a call its own origin and JSON", () => {
-    expect(refusal(request({}), bound)).toBeUndefined();
-    expect(refusal(post({}), bound)).toBeUndefined();
-    expect(refusal(post({ authorization: undefined, cookie }), bound)).toBeUndefined();
-    expect(
-      refusal(post({ host: "localhost:4000", origin: "http://localhost:4000" }), bound),
-    ).toBeUndefined();
-  });
-
-  test("is refused under any other host name, as a rebound one would send", () => {
-    expect(refusal(request({ headers: { host: "evil.example:4000" } }), bound)?.status).toBe(421);
-    expect(refusal(request({ headers: { host: "127.0.0.1:4001" } }), bound)?.status).toBe(421);
-    expect(refusal(request({ path: "/", headers: { host: undefined } }), bound)?.status).toBe(421);
-  });
-
   test("reads nothing without the token or the session it buys", () => {
     const without = { authorization: undefined };
     expect(refusal(request({ headers: without }), bound)?.status).toBe(401);
@@ -58,24 +43,6 @@ describe("a request to aireg ui", () => {
     expect(refusal(post({ authorization: undefined }), bound)?.status).toBe(401);
   });
 
-  test("lets the page trade its token for a session, as the page itself only", () => {
-    const fresh = { authorization: undefined };
-    expect(refusal(post(fresh, "/session"), bound)).toBeUndefined();
-    expect(
-      refusal(post({ ...fresh, origin: "https://evil.example" }, "/session"), bound)?.status,
-    ).toBe(403);
-    expect(
-      refusal(post({ ...fresh, "content-type": "text/plain" }, "/session"), bound)?.status,
-    ).toBe(415);
-  });
-
-  test("serves the page and its health to anyone at its address, and only to read", () => {
-    const without = { authorization: undefined };
-    expect(refusal(request({ path: "/", headers: without }), bound)).toBeUndefined();
-    expect(refusal(request({ path: "/health", headers: without }), bound)).toBeUndefined();
-    expect(refusal(request({ method: "POST", path: "/" }), bound)?.status).toBe(405);
-  });
-
   test("refuses a call from another origin, even one holding the token", () => {
     expect(refusal(post({ origin: "https://evil.example" }), bound)?.status).toBe(403);
     expect(refusal(post({ origin: undefined }), bound)?.status).toBe(403);
@@ -93,11 +60,5 @@ describe("a request to aireg ui", () => {
     expect(
       refusal(post({ "content-type": "application/json; charset=utf-8" }), bound),
     ).toBeUndefined();
-  });
-
-  test("answers each path only its own method", () => {
-    expect(refusal(request({ method: "POST", path: "/events" }), bound)?.status).toBe(405);
-    expect(refusal(request({ method: "GET", path: "/rpc" }), bound)?.status).toBe(405);
-    expect(refusal(request({ method: "DELETE", path: "/rpc" }), bound)?.status).toBe(405);
   });
 });

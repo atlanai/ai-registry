@@ -163,17 +163,13 @@ jobs:
       actions: read
       security-events: write
 
-  # A gate per suite keeps its required check name over the shards, and passes when path selection skips it.
-  compat-node-min-shard:
-    name: CLI tests (Node 22.20.0, ubuntu-latest, ${{ matrix.shard }})
+  # Each job name is a required check, which a job that path selection skips still passes.
+  compat-node-min:
+    name: CLI compatibility (Node 22.20.0, ubuntu-latest)
     needs: changes
     if: needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/2, 2/2]
     env:
       # Runtime values use patched floors.
       CI_NODE_VERSION: "22.23.4"
@@ -223,72 +219,34 @@ jobs:
         shell: bash
         run: |
           [ -z "${CI_UMASK:-}" ] || umask "$CI_UMASK"
-          pnpm run test --shard="$SHARD" --maxWorkers="$(node -p 'Math.ceil(require("node:os").availableParallelism() * 1.5)')"
+          pnpm run test ${SHARD:+--shard="$SHARD"} --maxWorkers="$(node -p 'Math.ceil(require("node:os").availableParallelism() * 1.5)')"
         env:
-          SHARD: ${{ matrix.shard }}
           GIT_AUTHOR_NAME: ci
           GIT_AUTHOR_EMAIL: ci@example.com
           GIT_COMMITTER_NAME: ci
           GIT_COMMITTER_EMAIL: ci@example.com
 
-  compat-node-min:
-    name: CLI compatibility (Node 22.20.0, ubuntu-latest)
-    needs: [changes, compat-node-min-shard]
-    if: always() && needs.changes.outputs.cli == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps: &gate-steps
-      - name: Every shard passed
-        working-directory: .
-        run: test "$PASSED" = true
-        env:
-          PASSED: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
-
-  compat-node-current-shard:
-    name: CLI tests (Node 24, ubuntu-latest, ${{ matrix.shard }})
+  compat-node-current:
+    name: CLI compatibility (Node 24, ubuntu-latest)
     needs: changes
     if: needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/2, 2/2]
     env:
       CI_NODE_VERSION: "24.22.1"
       # The Ubuntu and Fedora login default, where new files are group-writable.
       CI_UMASK: "002"
     steps: *compat-steps
 
-  compat-node-current:
-    name: CLI compatibility (Node 24, ubuntu-latest)
-    needs: [changes, compat-node-current-shard]
-    if: always() && needs.changes.outputs.cli == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps: *gate-steps
-
-  compat-node-26-shard:
-    name: CLI tests (Node 26.12.1, ubuntu-latest, ${{ matrix.shard }})
+  compat-node-26:
+    name: CLI compatibility (Node 26.12.1, ubuntu-latest)
     needs: changes
     if: needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/2, 2/2]
     env:
       CI_NODE_VERSION: "26.12.1"
     steps: *compat-steps
-
-  compat-node-26:
-    name: CLI compatibility (Node 26.12.1, ubuntu-latest)
-    needs: [changes, compat-node-26-shard]
-    if: always() && needs.changes.outputs.cli == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps: *gate-steps
 
   compat-macos-shard:
     name: CLI tests (Node 24, macos-latest, ${{ matrix.shard }})
@@ -299,18 +257,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/3, 2/3, 3/3]
+        # The slower runners take two shards to finish with the Ubuntu jobs.
+        shard: [1/2, 2/2]
     env:
       CI_NODE_VERSION: "26.12.1"
+      SHARD: ${{ matrix.shard }}
     steps: *compat-steps
 
+  # Keeps the required check name over the shards.
   compat-macos:
     name: CLI compatibility (Node 24, macos-latest)
     needs: [changes, compat-macos-shard]
     if: always() && needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    steps: *gate-steps
+    steps: &gate-steps
+      - name: Every shard passed
+        working-directory: .
+        run: test "$PASSED" = true
+        env:
+          PASSED: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
 
   compat-windows-shard:
     name: CLI tests (Node 24, windows-latest, ${{ matrix.shard }})
@@ -321,11 +287,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/3, 2/3, 3/3]
+        # The slower runners take two shards to finish with the Ubuntu jobs.
+        shard: [1/2, 2/2]
     env:
       CI_NODE_VERSION: "26.12.1"
+      SHARD: ${{ matrix.shard }}
     steps: *compat-steps
 
+  # Keeps the required check name over the shards.
   compat-windows:
     name: CLI compatibility (Node 24, windows-latest)
     needs: [changes, compat-windows-shard]

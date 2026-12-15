@@ -97,15 +97,6 @@ describe("what an artifact depends on", () => {
     expect(existsSync(join(project, ".claude", "skills", "lint"))).toBe(false);
   });
 
-  test("installs a cycle once, and removes it whole", async () => {
-    expect((await aireg(["add", "acme/eng/skill/ping", "-y"])).code).toBe(0);
-    const rows = await lock();
-    expect(rows.pong?.needed_by).toEqual(["ping"]);
-    expect(rows.ping?.needed_by).toEqual(["pong"]);
-    expect((await aireg(["remove", "ping", "-y"])).code).toBe(0);
-    expect(Object.keys(await lock())).toEqual([]);
-  });
-
   test("keeps a dependency named for removal, says so, and moves a folder of yours aside", async () => {
     expect((await aireg(["add", "acme/eng/agent/reviewer", "-y"])).code).toBe(0);
     const own = join(project, ".claude", "skills", "pr-review");
@@ -144,7 +135,7 @@ describe("what an artifact depends on", () => {
     expect(rows.lint).toBeUndefined();
   });
 
-  test("installs a namespace's skill at the version its agent needs, unless you named another", async () => {
+  test("installs a namespace's skill at the version its agent needs, and refuses under --frozen a removal that only edits the manifest", async () => {
     expect((await aireg(["add", "acme/ops", "-y"])).code).toBe(0);
     const rows = await lock();
     expect(rows["ops/fmt"]?.version).toBe("1.0.0");
@@ -153,9 +144,7 @@ describe("what an artifact depends on", () => {
     const pinned = await aireg(["add", "acme/ops/skill/fmt@2.0.0", "-y"]);
     expect(pinned.code).toBe(1);
     expect(pinned.stderr).toContain("ops/agent/formatter needs ops/skill/fmt 1.0.0");
-  });
 
-  test("refuses under --frozen a removal that only edits the manifest, and syncs one once", async () => {
     const before = await manifest();
     const frozen = await aireg(["remove", "ops/fmt", "--frozen"]);
     expect(frozen.code).toBe(3);

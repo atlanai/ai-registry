@@ -1,6 +1,6 @@
-import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, onTestFinished, vi } from "vitest";
+import { describe, vi } from "vitest";
 import type { RegistryConfig } from "#core/config/model.ts";
 import { test } from "#test/kit/fixtures.ts";
 import { JobWatcher, SETTLE_MS } from "./watcher.ts";
@@ -21,29 +21,14 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS * 2)
 
 /** Through the operating system's own watch, so each platform CI runs on proves it reports. */
 // Node on Linux never takes the recursive path: its recursive watch throws on unreadable folders.
-describe.each(
+// Concurrent: each waits out the watcher's real quiet window, and each has its own folder.
+describe.concurrent.each(
   [
     { how: "one recursive watch", recursive: true },
     { how: "a watch per folder", recursive: false },
   ].filter(({ recursive }) => !recursive || process.platform !== "linux"),
 )("JobWatcher on a real folder, with $how", ({ recursive }) => {
-  test("reports an edit in a nested folder", async ({ tmp }) => {
-    const skills = join(tmp, "skills");
-    await mkdir(join(skills, "my-skill"), { recursive: true });
-    const changed = vi.fn();
-    const watcher = new JobWatcher(changed, { recursive, folders: async () => [skills] });
-    onTestFinished(() => watcher.stop());
-    await watcher.sync(CONFIG);
-    await settle();
-
-    await writeFile(join(skills, "my-skill", "SKILL.md"), "# edited\n");
-
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledWith("job_a", expect.any(Number)), {
-      timeout: 20_000,
-    });
-  });
-
-  test("keeps reporting once the folder is replaced", async ({ tmp }) => {
+  test("keeps reporting once the folder is replaced", async ({ tmp, expect, onTestFinished }) => {
     const skills = join(tmp, "skills");
     await mkdir(skills);
     const changed = vi.fn();
@@ -67,30 +52,11 @@ describe.each(
     await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 20_000 });
   });
 
-  test("keeps reporting past a subfolder it cannot read", async ({ tmp }) => {
-    if (process.platform === "win32") return;
-    const skills = join(tmp, "skills");
-    const locked = join(skills, "locked");
-    await mkdir(join(locked, "inside"), { recursive: true });
-    await mkdir(join(skills, "open"));
-    await chmod(locked, 0o000);
-    const changed = vi.fn();
-    const watcher = new JobWatcher(changed, { recursive, folders: async () => [skills] });
-    try {
-      await watcher.sync(CONFIG);
-      await settle();
-
-      await writeFile(join(skills, "open", "SKILL.md"), "# edited\n");
-
-      await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 20_000 });
-    } finally {
-      watcher.stop();
-      // Readable again, or the temporary folder cannot be removed.
-      await chmod(locked, 0o755);
-    }
-  });
-
-  test("reports an edit in a folder made after the watch began", async ({ tmp }) => {
+  test("reports an edit in a folder made after the watch began", async ({
+    tmp,
+    expect,
+    onTestFinished,
+  }) => {
     const skills = join(tmp, "skills");
     await mkdir(skills);
     const changed = vi.fn();

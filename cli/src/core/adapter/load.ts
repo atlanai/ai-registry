@@ -185,7 +185,7 @@ const onHost = (host: string | undefined, candidates: readonly string[] | undefi
   ) === true;
 
 /** Cleartext could be rewritten by anyone on the network before a registry's commit is pinned. */
-export function refuseInsecure(spec: string): void {
+function refuseInsecure(spec: string): void {
   const { scheme, host } = urlParts(spec);
   const shown = quoted(withoutCredentials(spec));
   if (scheme === "git") {

@@ -188,7 +188,7 @@ const HELD = new Set(["EPERM", "EACCES", "EBUSY"]);
  * Windows refuses to replace a file another process has open, as the daemon reading a
  * manifest or a virus scan of a fresh write briefly does; elsewhere the rename is atomic.
  */
-export async function replaceFile(
+async function replaceFile(
   temp: string,
   target: string,
   before: (() => Promise<void>) | undefined,

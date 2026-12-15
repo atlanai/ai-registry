@@ -50,7 +50,7 @@ export function wantOf(need: Need): Want {
 }
 
 /** One artifact in one registry, whatever version and local name it has. */
-export function idOf(alias: string, namespace: string | undefined, kind: string, name: string) {
+function idOf(alias: string, namespace: string | undefined, kind: string, name: string) {
   return `${alias}\u0000${namespace ?? ""}/${kind}/${name}`;
 }
 

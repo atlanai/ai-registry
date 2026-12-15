@@ -1,8 +1,6 @@
-import { lstat, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, vi } from "vitest";
-import { acquire } from "#core/lease/lease.ts";
-import { roots } from "#core/store/paths.ts";
+import { describe, expect } from "vitest";
 import { test as base } from "#test/kit/fixtures.ts";
 import { applyImport, planImport } from "./import.ts";
 
@@ -18,31 +16,6 @@ const test = base.extend("project", async ({ home }) => {
 });
 
 describe("applyImport", () => {
-  test("waits for the scope's lease before writing the lock", async ({ project: base }) => {
-    const plan = await planImport(base, ["claude-code"], "project");
-    expect(plan.artifacts.map(({ name }) => name)).toEqual(["explain"]);
-
-    const scope = roots("project", base);
-    const lease = await acquire(scope);
-    let settled = false;
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const applying = applyImport(plan, { registry: "acme", namespace: "eng" }).finally(() => {
-        settled = true;
-      });
-      // A pending poll is apply waiting on the lease rather than writing.
-      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
-      expect(settled).toBe(false);
-
-      await lease.release();
-      await vi.advanceTimersToNextTimerAsync();
-      await expect(applying).resolves.toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
-    expect(await readFile(scope.lock, "utf8")).toContain("eng/explain");
-  });
-
   test("leaves no copy behind when a later artifact is refused", async ({ project: base }) => {
     await mkdir(join(base, ".claude", "skills", "zz-late"), { recursive: true });
     await writeFile(

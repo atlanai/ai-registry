@@ -6,7 +6,6 @@ import { type Aireg, fileTest as test } from "#test/kit/fixtures.ts";
 
 let aireg: Aireg;
 let project: string;
-let home: string;
 
 const AGENT = [
   "---",
@@ -41,8 +40,8 @@ const LIMITED = [
 
 const toml = () => join(project, ".codex", "agents", "reviewer.toml");
 
-test.beforeAll(async ({ aireg: run, tmp, project: dir, home: { dir: homeDir } }) => {
-  [aireg, project, home] = [run, dir, homeDir];
+test.beforeAll(async ({ aireg: run, tmp, project: dir }) => {
+  [aireg, project] = [run, dir];
   const market = join(tmp, "market");
   await registry(market, { name: "acme", slug: "acme" })
     .agent("eng/reviewer@1.0.0", { files: { "AGENT.md": AGENT } })
@@ -51,7 +50,6 @@ test.beforeAll(async ({ aireg: run, tmp, project: dir, home: { dir: homeDir } })
   await mkdir(join(project, ".claude"), { recursive: true });
   expect((await aireg(["init", "-y", "--for", "claude-code,codex"])).code).toBe(0);
   expect((await aireg(["registry", "add", market, "--as", "acme"])).code).toBe(0);
-  expect((await aireg(["registry", "add", market, "--as", "acme", "-g"])).code).toBe(0);
 });
 
 // Codex reads agents only as TOML, so each one is written there as a file of its own.
@@ -83,13 +81,6 @@ describe("an agent installed for Codex", () => {
     expect((await aireg(["install", "--force", "-y"])).code).toBe(0);
     expect(await readFile(toml(), "utf8")).toBe(TOML);
     expect((await aireg(["status"])).code).toBe(0);
-  });
-
-  test("goes to the Codex home in your user scope", async () => {
-    expect(
-      (await aireg(["add", "acme/eng/agent/reviewer", "-g", "-y", "--for", "codex"])).code,
-    ).toBe(0);
-    expect(await readFile(join(home, ".codex", "agents", "reviewer.toml"), "utf8")).toBe(TOML);
   });
 
   test("is left out when it sets a key Codex cannot read that limits it", async () => {

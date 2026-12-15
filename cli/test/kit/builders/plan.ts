@@ -2,7 +2,7 @@ import type { Entry } from "#core/catalog/catalog.ts";
 import type { Lock } from "#core/lock.ts";
 import type { Manifest } from "#core/manifest/model.ts";
 import type { BuildOptions } from "#core/plan/build/build.ts";
-import type { Acquired, Action, Placement, Plan } from "#core/plan/model.ts";
+import type { Acquired, Placement, Plan } from "#core/plan/model.ts";
 import type { ArtifactSurvey, Survey } from "#core/plan/survey.ts";
 import { roots } from "#core/store/paths.ts";
 import { resolveTargets } from "#core/target/table.ts";
@@ -122,36 +122,6 @@ export const SYNCED: Survey = { artifacts: { lint: LINT } };
 export const DRIFTED: Survey = {
   artifacts: { lint: { ...LINT, digest: "sha256:edited" } },
 };
-
-export const kinds = (plan: { actions: Action[] }) => plan.actions.map((a) => a.kind);
-
-export function linksTo(actions: readonly Action[], target: string): string[] {
-  return actions
-    .filter((action): action is Extract<Action, { kind: "link" }> => action.kind === "link")
-    .filter((action) => action.target === target)
-    .map((action) => action.to)
-    .sort();
-}
-
-/** The same sources, read through an adapter that declares each namespace a plugin. */
-export function wrapping(sources: readonly Acquired[]): Acquired[] {
-  return sources.map((source) => ({ ...source, namespacePlugins: true }));
-}
-
-export function pluginCatalog(name = "toolkit"): Entry[] {
-  return [
-    entry({ name, kind: "plugin", path: `plugins/${name}`, group: undefined }),
-    entry({ name: "fmt", kind: "skill", path: `plugins/${name}/skills/fmt`, group: name }),
-    entry({
-      name: "ship",
-      kind: "agent",
-      path: `plugins/${name}/agents/ship.md`,
-      group: name,
-    }),
-  ];
-}
-
-export const PLUGIN_TREES = new Map([["plugins/toolkit", "tp"]]);
 
 export function emptyPlan(): Plan {
   return {

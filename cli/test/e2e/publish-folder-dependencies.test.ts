@@ -8,8 +8,6 @@ import { skillBody } from "#test/kit/spec-root.ts";
 let aireg: Aireg;
 /** The repository that makes the agent, with its registry folder inside it. */
 let maker: string;
-/** Another project, which installs from that registry folder. */
-let project: string;
 
 const SKILLS = ["lint", "review", "style"];
 
@@ -30,8 +28,8 @@ const envelope = async (kind: string, name: string) =>
     ),
   );
 
-test.beforeAll(async ({ aireg: run, tmp, project: dir, git }) => {
-  [aireg, maker, project] = [run, join(tmp, "maker"), dir];
+test.beforeAll(async ({ aireg: run, tmp, git }) => {
+  [aireg, maker] = [run, join(tmp, "maker")];
   await git.init(maker);
   for (const name of SKILLS) {
     await mkdir(join(maker, "skills", name), { recursive: true });
@@ -80,23 +78,5 @@ describe("an export depending on a folder", () => {
     expect((await envelope("skill", "lint")).relationships).toBeUndefined();
     const valid = await aireg(["registry", "validate"], { cwd: join(maker, "registry") });
     expect(valid.code, valid.stdout + valid.stderr).toBe(0);
-  });
-
-  test("installs the agent into another project with the three skills", async () => {
-    await mkdir(join(project, ".claude"), { recursive: true });
-    expect((await aireg(["init", "-y"])).code).toBe(0);
-    const declared = await aireg(["registry", "add", join(maker, "registry"), "--as", "maker"]);
-    expect(declared.code, declared.stderr).toBe(0);
-    const added = await aireg(["add", "maker/team/agent/helper", "-y"]);
-    expect(added.code, added.stderr).toBe(0);
-    for (const name of SKILLS) {
-      expect(
-        await readFile(join(project, ".claude", "skills", name, "SKILL.md"), "utf8"),
-        name,
-      ).toBe(await readFile(join(maker, "skills", name, "SKILL.md"), "utf8"));
-    }
-    expect(await readFile(join(project, ".claude", "agents", "helper.md"), "utf8")).toContain(
-      "Help.",
-    );
   });
 });

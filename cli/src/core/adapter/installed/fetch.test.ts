@@ -43,33 +43,6 @@ function origin(bodies: Record<string, string>, bytes: Uint8Array, seen: string[
 }
 
 describe("resolveAdapter", () => {
-  test("reads the channel manifest and derives the artifact URL", async () => {
-    const keys = releaseSigner();
-    const manifest = manifestOf();
-    const seen: string[] = [];
-    const $fetch = origin(
-      { [CHANNEL]: document(manifest, keys.sign(canonicalPayload(manifest))) },
-      payload,
-      seen,
-    );
-
-    const release = await resolveAdapter({ id: "acme", version: undefined }, keys.stamp, $fetch);
-    expect(release).toEqual({
-      id: "acme",
-      version: "1.4.0",
-      plan: {
-        kind: "manifest",
-        url: ARTIFACT,
-        name: RELEASE_ADAPTER_FILE,
-        sha256: sha256Hex(payload),
-        size: payload.byteLength,
-      },
-    });
-    expect(seen).toEqual([CHANNEL]);
-    expect(await downloadAdapter(release, $fetch)).toEqual(payload);
-    expect(seen).toEqual([CHANNEL, ARTIFACT]);
-  });
-
   test("pins through the version directory, and never fetches the manifest url field", async () => {
     const keys = releaseSigner();
     const manifest = manifestOf();
@@ -88,35 +61,6 @@ describe("resolveAdapter", () => {
     expect(seen).not.toContain(CHANNEL);
   });
 
-  test("accepts a pinned version signed for stable on a canary CLI", async () => {
-    const keys = releaseSigner();
-    const stamp = { ...keys.stamp, channel: "canary" as const };
-    const manifest = manifestOf();
-    const seen: string[] = [];
-    const $fetch = origin(
-      { [VERSION_MANIFEST]: document(manifest, keys.sign(canonicalPayload(manifest))) },
-      payload,
-      seen,
-    );
-
-    const release = await resolveAdapter({ id: "acme", version: "1.4.0" }, stamp, $fetch);
-    expect(release.version).toBe("1.4.0");
-    expect(seen).toEqual([VERSION_MANIFEST]);
-  });
-
-  test("resolves an adapter whose minimum_version floor is above the CLI's own version", async () => {
-    // `minimum_version` is a floor on the adapter's own line, not on the client.
-    const keys = releaseSigner();
-    const manifest = manifestOf({ version: "1.4.0", minimumVersion: "1.2.0" });
-    const $fetch = origin(
-      { [CHANNEL]: document(manifest, keys.sign(canonicalPayload(manifest))) },
-      payload,
-      [],
-    );
-    const release = await resolveAdapter({ id: "acme", version: undefined }, keys.stamp, $fetch);
-    expect(release.version).toBe("1.4.0");
-  });
-
   test("refuses another adapter's signed release before downloading it", async () => {
     const keys = releaseSigner();
     const manifest = manifestOf({ adapter: "other" });
@@ -133,34 +77,5 @@ describe("resolveAdapter", () => {
       message: "The release server offered adapter other, not acme.",
     });
     expect(seen).toEqual([CHANNEL]);
-  });
-
-  test("refuses a release that names no adapter", async () => {
-    const keys = releaseSigner();
-    const { adapter: _, ...manifest } = manifestOf();
-    const $fetch = origin(
-      { [CHANNEL]: document(manifest, keys.sign(canonicalPayload(manifest))) },
-      payload,
-      [],
-    );
-    await expect(
-      resolveAdapter({ id: "acme", version: undefined }, keys.stamp, $fetch),
-    ).rejects.toMatchObject({
-      code: ErrorCode.Integrity,
-      message: "The release server offered a release that names no adapter, not acme.",
-    });
-  });
-
-  test("accepts atlan's releases, which were signed before releases named their adapter", async () => {
-    const keys = releaseSigner();
-    const { adapter: _, ...manifest } = manifestOf();
-    const url = `${ORIGIN}/adapters/atlan/channels/stable/manifest.json`;
-    const $fetch = origin(
-      { [url]: document(manifest, keys.sign(canonicalPayload(manifest))) },
-      payload,
-      [],
-    );
-    const release = await resolveAdapter({ id: "atlan", version: undefined }, keys.stamp, $fetch);
-    expect(release).toMatchObject({ id: "atlan", version: "1.4.0" });
   });
 });

@@ -29,7 +29,7 @@ interface Found extends Footprint {
   autostart: boolean;
 }
 
-export async function survey(env: NodeJS.ProcessEnv = process.env): Promise<Found> {
+async function survey(env: NodeJS.ProcessEnv = process.env): Promise<Found> {
   return {
     daemon: (await probeDaemon(VERSION)).status !== "down",
     autostart: (await autostartState())?.registered === true,

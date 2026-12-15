@@ -68,7 +68,7 @@ export function commandNode(command: CommandSpec): MapNode {
   };
 }
 
-export async function buildMap(): Promise<MapNode> {
+async function buildMap(): Promise<MapNode> {
   const commands = await allCommands();
   return {
     path: ROOT_PATH,

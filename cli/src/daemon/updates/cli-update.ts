@@ -11,7 +11,7 @@ import {
   skipMinimumUpdate,
 } from "#self/minimum-update.ts";
 
-export const MIN_UPDATE_INTERVAL_MS = 15 * 60 * 1000;
+const MIN_UPDATE_INTERVAL_MS = 15 * 60 * 1000;
 /** A local readlink, so it can run far more often than the network check. */
 export const FOLLOW_INTERVAL_MS = 60 * 1000;
 

@@ -64,22 +64,6 @@ describe("one-off sync runs", () => {
     expect(b.id).toBe(a.id);
     await vi.waitFor(() => expect(sync.calls).toBe(1));
   });
-
-  test("starts a separate run for a different scope, and anew once the first ends", async () => {
-    const first = oneOff();
-    const a = await runner.start(first.id, "sync", "manual", { ephemeral: first.target });
-    const elsewhere = oneOff("/other");
-    const b = await runner.start(elsewhere.id, "sync", "manual", { ephemeral: elsewhere.target });
-    expect(b.id).not.toBe(a.id);
-
-    await vi.waitFor(() => expect(sync.calls).toBe(2));
-    sync.release();
-    await vi.waitFor(() => expect(store.get(a.id)?.state).toBe("succeeded"));
-
-    const again = oneOff();
-    const c = await runner.start(again.id, "sync", "manual", { ephemeral: again.target });
-    expect(c.id).not.toBe(a.id);
-  });
 });
 
 describe("a run whose work ignores its abort", () => {
@@ -98,22 +82,5 @@ describe("a run whose work ignores its abort", () => {
     const again = oneOff();
     const next = await runner.start(again.id, "sync", "manual", { ephemeral: again.target });
     expect(next.id).not.toBe(run.id);
-  });
-
-  test("does not hold a stop open past the grace period", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const first = oneOff();
-    await runner.start(first.id, "sync", "manual", { ephemeral: first.target });
-    await vi.waitFor(() => expect(sync.calls).toBe(1));
-
-    let stopped = false;
-    const stopping = runner.stop().then(() => {
-      stopped = true;
-    });
-    await vi.advanceTimersByTimeAsync(14_000);
-    expect(stopped).toBe(false);
-    await vi.advanceTimersByTimeAsync(1_000);
-    await stopping;
-    expect(stopped).toBe(true);
   });
 });

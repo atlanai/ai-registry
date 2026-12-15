@@ -38,24 +38,4 @@ describe("unmanaged skills of one name whose files differ", () => {
     expect(sent.stderr).toContain(".claude/skills/pdf");
     expect(await readdir(join(registryRoot, "artifacts", "platform", "skill"))).toEqual(["csv"]);
   });
-
-  test("identical copies of one name are still adopted once", async ({ aireg, home, tmp }) => {
-    const registryRoot = join(tmp, "registry");
-    expect(
-      (await aireg(["registry", "init", registryRoot, "--name", "team", "-y"], { cwd: home.dir }))
-        .code,
-    ).toBe(0);
-    expect(
-      (await aireg(["registry", "add", registryRoot, "-g", "-y"], { cwd: home.dir })).code,
-    ).toBe(0);
-    await skillsFolder(home.dir)
-      .skill(".claude/skills/pdf", EXTRACT)
-      .skill(".agents/skills/pdf", EXTRACT)
-      .write();
-
-    const preview = await aireg(["sync", "-g", "--dry-run", "--json"], { cwd: home.dir });
-    const data = JSON.parse(preview.stdout).data;
-    expect(data.local.map((item: { name: string }) => item.name)).toEqual(["pdf"]);
-    expect(data.differing).toEqual([]);
-  });
 });

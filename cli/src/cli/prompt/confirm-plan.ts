@@ -13,7 +13,7 @@ import { type Interaction, interactive } from "./interaction.ts";
 import { canceled } from "./model.ts";
 import { confirm } from "./select.ts";
 
-export function destroys(plan: Plan): boolean {
+function destroys(plan: Plan): boolean {
   return plan.actions.some((action) => action.kind === "unlink");
 }
 
@@ -289,7 +289,7 @@ function skipped(
 }
 
 /** Chosen targets the plan places nothing in, so the review can warn before it applies. */
-export function unreached(plan: Plan, targets: readonly string[], targetTable?: Targets): string[] {
+function unreached(plan: Plan, targets: readonly string[], targetTable?: Targets): string[] {
   // A plan of semantic models alone places nothing in any target, and is not meant to.
   const record = plan.actions.find((action) => action.kind === "record");
   const storeOnly = storeOnlyNames(record?.lock);
@@ -311,7 +311,7 @@ export function unreached(plan: Plan, targets: readonly string[], targetTable?: 
  * A plugin is one plan entry but one link per member per target, so a target
  * is named once however many members point there.
  */
-export function linkedTargets(plan: Plan): Map<string, string[]> {
+function linkedTargets(plan: Plan): Map<string, string[]> {
   const linked = new Map<string, string[]>();
   for (const action of plan.actions) {
     if (action.kind !== "link") continue;

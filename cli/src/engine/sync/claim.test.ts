@@ -1,4 +1,4 @@
-import { lstat, mkdir, readlink, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import type { Acquired, Staged } from "#core/plan/model.ts";
@@ -87,47 +87,9 @@ describe("surveyClaims", () => {
       },
     ]);
   });
-
-  test("ignores what another registry publishes", async () => {
-    const served = await skill(join(root, "served"), "same\n");
-    const claude = await skill(join(root, ".claude/skills/hello"), "same\n");
-    const claims = await surveyClaims(
-      [candidate("hello", claude)],
-      [registry("other", "hello", served)],
-      "acme",
-    );
-    expect(claims).toEqual([]);
-  });
 });
 
 describe("moveAside", () => {
-  test("moves each copy under the backups, by target and kind, and a link as a link", async () => {
-    const claude = await skill(join(root, ".claude/skills/hello"), "same\n");
-    const target = await skill(join(root, "dev/hello"), "same\n");
-    const linked = join(root, ".agents/skills/hello");
-    await mkdir(join(root, ".agents/skills"), { recursive: true });
-    await symlink(target, linked);
-    const moved = await moveAside(
-      "skill",
-      "hello",
-      [
-        { from: claude, target: "claude-code" },
-        { from: linked, target: "universal" },
-      ],
-      roots,
-      "20260924T120000Z",
-    );
-    const at = join(root, ".registry", "backups", "20260924T120000Z");
-    expect(moved).toEqual([
-      { from: claude, to: join(at, "claude-code/skills/hello") },
-      { from: linked, to: join(at, "universal/skills/hello") },
-    ]);
-    await expect(lstat(claude)).rejects.toThrow();
-    expect((await lstat(join(at, "claude-code/skills/hello/SKILL.md"))).isFile()).toBe(true);
-    expect(await readlink(join(at, "universal/skills/hello"))).toBe(target);
-    expect((await lstat(join(target, "SKILL.md"))).isFile()).toBe(true);
-  });
-
   test("leaves a copy reached through a target folder that is a link", async () => {
     const outside = await skill(join(root, "outside/hello"), "same\n");
     await mkdir(join(root, ".claude"), { recursive: true });

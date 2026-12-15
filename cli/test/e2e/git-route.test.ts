@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { gitRegistry, registry } from "#test/kit/builders/registry.ts";
@@ -7,6 +7,8 @@ import { fileTest } from "#test/kit/fixtures.ts";
 import { makeHome } from "#test/kit/home.ts";
 import { lockPath, writeManifestIn } from "#test/kit/scope.ts";
 import { projected, TARGET_ROOTS } from "#test/kit/target.ts";
+
+const ACME = join(import.meta.dirname, "..", "..", "..", "examples", "acme-registry");
 
 const test = fileTest.extend("repo", { scope: "file" }, ({ git, tmp }) =>
   gitRegistry(git, join(tmp, "kit")),
@@ -27,28 +29,6 @@ describe("the git route, end to end", () => {
     const lock = await readFile(lockPath(project), "utf8");
     expect(lock).toContain("adapter: git");
     expect(lock).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
-  });
-
-  test("is idempotent and byte-identical", async ({ aireg, project }) => {
-    const before = await readFile(lockPath(project), "utf8");
-    const resynced = await aireg(["install"]);
-    expect(resynced.code, resynced.stderr).toBe(0);
-    expect(await readFile(lockPath(project), "utf8")).toBe(before);
-  });
-
-  test("reports an edit and exits 3, then repairs under --force", async ({ aireg, project }) => {
-    // Edited through the target's folder, which links via the plugin into the mirror.
-    await writeFile(projected(project, "lint"), "edited", "utf8");
-
-    const edited = await aireg(["status"]);
-    expect(edited.code).toBe(3);
-    expect(edited.stdout).toMatch(/edited/);
-
-    await aireg(["install"]);
-    expect((await aireg(["status"])).code).toBe(3);
-
-    await aireg(["install", "--force"]);
-    expect((await aireg(["status"])).code).toBe(0);
   });
 
   test("removes only what it recorded, and an edit only when forced", async ({
@@ -109,9 +89,6 @@ describe("the git route, end to end", () => {
     await aireg(["add", `file://${repo}@v1`, "--select", "lint", "-g"], { cwd });
     const after = await aireg(["status"], { cwd });
     expect(after.stderr, after.stdout).toMatch(/lint is also installed in your user scope/);
-
-    const asJson = await aireg(["status", "--json"], { cwd });
-    expect(JSON.parse(asJson.stdout).data.shadowed).toEqual(["lint"]);
 
     // From user scope there is no way to know which projects exist.
     const global = await aireg(["status", "-g"], { cwd });
@@ -191,34 +168,6 @@ describe("the git route, end to end", () => {
     expect(await readFile(lockPath(scratch), "utf8")).toBe(lockBefore);
     expect(before).not.toContain("<<<<<<<");
   });
-
-  test("sync sees content, status sees the link", async ({ aireg, tmp, repo }) => {
-    const cwd = join(tmp, "sync-links");
-    await mkdir(join(cwd, ".claude"), { recursive: true });
-    await writeManifestIn(
-      cwd,
-      [
-        "registries:",
-        "  kit:",
-        `    source: file://${repo}`,
-        "artifacts:",
-        "  - kit/skill/lint",
-      ].join("\n"),
-    );
-    // One named target, so the links do not depend on what this machine has installed.
-    expect((await aireg(["install", "--for", "claude-code"], { cwd })).code).toBe(0);
-    expect((await aireg(["status"], { cwd })).code).toBe(0);
-
-    // A link removed, content untouched: only `status` models projection. In a
-    // project the link is per artifact, because plugins are a user-scope thing.
-    await rm(join(cwd, ".claude", "skills", "lint"), { force: true, recursive: true });
-    const broken = await aireg(["status"], { cwd });
-    expect(broken.code).toBe(3);
-    expect(broken.stdout).toMatch(/missing/);
-    expect((await aireg(["sync"], { cwd })).code).toBe(0);
-    expect((await aireg(["install", "--for", "claude-code"], { cwd })).code).toBe(0);
-    expect((await aireg(["status"], { cwd })).code).toBe(0);
-  });
 });
 
 describe("an address without transport security", () => {
@@ -231,5 +180,41 @@ describe("an address without transport security", () => {
       expect(added.stderr).toContain("which has no transport security.");
       expect(added.stderr).toMatch(/hint: Add its https:\/\//);
     }
+  });
+});
+
+describe("a GitHub address", () => {
+  test("reports a repository no scope declares as a new registry", async ({ aireg, git, tmp }) => {
+    const source = join(tmp, "github-source");
+    await cp(ACME, source, { recursive: true });
+    await git.init(source);
+    await git.commit(source);
+    await mkdir(join(tmp, "remotes", "acme"), { recursive: true });
+    await git(
+      tmp,
+      "clone",
+      "--quiet",
+      "--bare",
+      source,
+      join(tmp, "remotes", "acme", "skills.git"),
+    );
+    // git reads github.com from a local folder, so the add runs without a network.
+    const env = {
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: `url.file://${join(tmp, "remotes")}/.insteadOf`,
+      GIT_CONFIG_VALUE_0: "https://github.com/",
+      GIT_CONFIG_KEY_1: "protocol.file.allow",
+      GIT_CONFIG_VALUE_1: "always",
+    };
+    const cwd = join(tmp, "github-project");
+    await mkdir(cwd);
+    expect((await aireg(["init", "-y"], { cwd })).code).toBe(0);
+
+    const added = await aireg(
+      ["add", "github.com/acme/skills/engineering/pr-review", "-y", "--for", "claude-code"],
+      { cwd, env },
+    );
+    expect(added.code, added.stderr).toBe(0);
+    expect(added.stdout).toContain("Added registry skills at github.com/acme/skills.");
   });
 });

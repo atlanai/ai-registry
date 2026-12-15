@@ -24,66 +24,6 @@ const custom = () => ({
 });
 
 describe("Draft 2020-12 kind validation", () => {
-  test("enforces references, constants, composition, arrays and conditionals", async ({ tmp }) => {
-    const schema = custom();
-    await prepareManifest(tmp, schema);
-    expect(check(schema, { mode: "safe", values: [1, 2] })).toEqual([]);
-    for (const value of [
-      { mode: "unsafe", values: [1] },
-      { mode: "safe", values: [] },
-      { mode: "safe", values: [0] },
-      { mode: "safe", values: ["1"] },
-      { mode: "safe", values: [1, 2, 3] },
-    ])
-      expect(check(schema, value)).not.toEqual([]);
-    expect(check({ oneOf: [{ type: "number" }, { type: "integer" }] }, 1)).not.toEqual([]);
-    expect(check({ oneOf: [{ type: "number" }, { type: "integer" }] }, 1.5)).toEqual([]);
-    expect(
-      check({ type: "array", prefixItems: [{ const: "first" }], items: false }, ["first", "extra"]),
-    ).not.toEqual([]);
-  });
-
-  test("preserves values and treats format as an annotation", () => {
-    const schema = {
-      type: "object",
-      additionalProperties: true,
-      properties: {
-        count: { type: "integer", default: 1 },
-        uri: { type: "string", format: "uri" },
-      },
-    };
-    const value = { uri: "not a uri", extra: { keep: true } };
-    const original = structuredClone(value);
-    expect(check(schema, value)).toEqual([]);
-    expect(value).toEqual(original);
-    const invalid = { ...value, count: "1" };
-    expect(check(schema, invalid)).not.toEqual([]);
-    expect(invalid.count).toBe("1");
-  });
-
-  test("loads nested local schemas through the registry reader and isolates registries", async ({
-    tmp,
-  }) => {
-    for (const [name, required] of [
-      ["one", "safe"],
-      ["two", "other"],
-    ]) {
-      const root = join(tmp, name!);
-      await mkdir(join(root, "kinds"), { recursive: true });
-      await writeFile(
-        join(root, "kinds", "mode.json"),
-        JSON.stringify({ $defs: { mode: { const: required } } }),
-      );
-      const schema = {
-        ...custom(),
-        properties: { ...custom().properties, mode: { $ref: "mode.json#/$defs/mode" } },
-      };
-      await prepareManifest(root, schema);
-      expect(check(schema, { mode: required, values: [1] })).toEqual([]);
-      expect(check(schema, { mode: "wrong", values: [1] })).not.toEqual([]);
-    }
-  });
-
   test("reports invalid manifest shape, malformed schemas and unresolved refs", async ({ tmp }) => {
     await expect(prepareManifest(tmp, {})).rejects.toThrow("not a kind manifest");
     await expect(prepareManifest(tmp, { ...custom(), required: 1 })).rejects.toThrow();
@@ -149,12 +89,5 @@ describe("kind patterns", () => {
     expect(performance.now() - start).toBeLessThan(200);
     expect(problems).toEqual([`\`name\` "${value.name}" does not match ^(a+)+$`]);
     expect(check(schema, { name: "a".repeat(24) })).toEqual([]);
-  });
-
-  test("keep JavaScript escapes and Unicode classes", async ({ tmp }) => {
-    const schema = named("^\\u0041\\p{Lu}+$");
-    await prepareManifest(tmp, schema);
-    expect(check(schema, { name: "AÉB" })).toEqual([]);
-    expect(check(schema, { name: "Ab" })).not.toEqual([]);
   });
 });

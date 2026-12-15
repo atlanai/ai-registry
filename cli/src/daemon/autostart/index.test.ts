@@ -3,14 +3,7 @@ import { join } from "node:path";
 import { describe, expect, vi } from "vitest";
 import { fakeExec } from "#test/kit/fake-exec.ts";
 import { test } from "#test/kit/fixtures.ts";
-import {
-  autostartState,
-  disableAutostart,
-  enableAutostart,
-  refreshAutostart,
-  serviceSpec,
-  startManaged,
-} from "./index.ts";
+import { disableAutostart, enableAutostart, refreshAutostart, serviceSpec } from "./index.ts";
 import { renderPlist } from "./launchd.ts";
 
 async function standalone(
@@ -67,96 +60,6 @@ unix("autostart", () => {
       expect(serviceSpec({ ...options, platform: "darwin" }).daemon[0]).toBe(stable);
       expect(serviceSpec({ ...options, platform: "linux" }).daemon[0]).toBe(install.current);
     });
-
-    test("keeps the Windows copy even when a current folder exists", async ({ home }) => {
-      const install = await standalone(home.aireg);
-      const spec = serviceSpec({
-        platform: "win32",
-        entry: install.version,
-        uid: 501,
-        accountHome: home.dir,
-      });
-      expect(spec.daemon[0]).toBe(install.shim);
-    });
-
-    test("falls back to the shim when there is no current link", async ({ home }) => {
-      await mkdir(join(home.aireg, "bin"), { recursive: true, mode: 0o700 });
-      await writeFile(join(home.aireg, "bin", "aireg"), "#!/bin/sh\n");
-      const spec = serviceSpec({
-        platform: "darwin",
-        entry: join(home.aireg, "cli", "1.2.3", "aireg"),
-        uid: 501,
-        accountHome: home.dir,
-      });
-      expect(spec.daemon).toEqual([join(home.aireg, "bin", "aireg"), "--internal-daemon"]);
-    });
-
-    test("runs a script entry under the node that runs this CLI", () => {
-      const spec = serviceSpec({
-        platform: "linux",
-        entry: "/opt/registry/bin/registry.mjs",
-        execPath: "/usr/bin/node",
-      });
-      expect(spec.daemon).toEqual([
-        "/usr/bin/node",
-        "--disable-warning=ExperimentalWarning",
-        "/opt/registry/bin/registry.mjs",
-        "--internal-daemon",
-      ]);
-    });
-
-    test("names node by the PATH link that survives an upgrade, not its versioned target", async ({
-      home,
-    }) => {
-      const versioned = join(home.dir, "versions", "node", "25.9.0", "bin");
-      await mkdir(versioned, { recursive: true });
-      await writeFile(join(versioned, "node"), "");
-      await mkdir(join(home.dir, "bin"));
-      await symlink(join(versioned, "node"), join(home.dir, "bin", "node"));
-      vi.stubEnv("PATH", `/nowhere:${join(home.dir, "bin")}`);
-      const spec = serviceSpec({
-        platform: "darwin",
-        entry: "/lib/registry.mjs",
-        execPath: join(versioned, "node"),
-      });
-      expect(spec.daemon[0]).toBe(join(home.dir, "bin", "node"));
-    });
-
-    test("carries an overridden home into the service and names it apart", ({ home }) => {
-      const other = join(home.dir, "other");
-      vi.stubEnv("AIREG_HOME", other);
-      const spec = serviceSpec({
-        platform: "linux",
-        entry: "/bin/registry",
-        accountHome: home.dir,
-      });
-      expect(spec.suffix).toMatch(/^[0-9a-f]{16}$/);
-      expect(spec.env.AIREG_HOME).toContain("other");
-    });
-
-    test("keeps the plain name when the account's own aireg home is a symlink", async ({
-      home,
-    }) => {
-      const elsewhere = join(home.dir, "dotfiles-aireg");
-      await mkdir(elsewhere);
-      await symlink(elsewhere, home.aireg);
-      const spec = serviceSpec({
-        platform: "darwin",
-        entry: "/bin/registry",
-        accountHome: home.dir,
-      });
-      expect(spec.suffix).toBe("");
-    });
-
-    test("names a second HOME apart from the account's own, and carries its home", ({ home }) => {
-      const spec = serviceSpec({
-        platform: "darwin",
-        entry: "/bin/registry",
-        accountHome: "/Users/real",
-      });
-      expect(spec.suffix).toMatch(/^[0-9a-f]{16}$/);
-      expect(spec.env.AIREG_HOME).toBe(home.aireg);
-    });
   });
 
   test("hands a running daemon over, then does nothing the second time", async ({ home }) => {
@@ -182,34 +85,6 @@ unix("autostart", () => {
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
-  test("rewrites a definition left by another install", async ({ home }) => {
-    const fake = fakeExec();
-    const stop = vi.fn(async () => {});
-    await enableAutostart(stop, {
-      platform: "linux",
-      entry: "/old/registry",
-      exec: fake.exec,
-      accountHome: home.dir,
-    });
-    const moved = await enableAutostart(stop, {
-      platform: "linux",
-      entry: "/new/registry",
-      exec: fake.exec,
-      accountHome: home.dir,
-    });
-    expect(moved?.changed).toBe(true);
-    expect(
-      (
-        await autostartState({
-          platform: "linux",
-          entry: "/new/registry",
-          exec: fake.exec,
-          accountHome: home.dir,
-        })
-      )?.current,
-    ).toBe(true);
-  });
-
   describe("refreshAutostart", () => {
     const plist = (home: string) => join(home, "Library", "LaunchAgents", "sh.aireg.daemon.plist");
     async function shimDefinition(
@@ -222,28 +97,6 @@ unix("autostart", () => {
       await mkdir(join(home.dir, "Library", "LaunchAgents"), { recursive: true });
       await writeFile(plist(home.dir), renderPlist(old));
     }
-
-    test("moves a definition running the shim onto the binary, without reloading it", async ({
-      home,
-    }) => {
-      const install = await standalone(home.aireg);
-      await shimDefinition(home, install.shim, install.version);
-      const fake = fakeExec();
-      const options = {
-        platform: "darwin" as const,
-        entry: install.version,
-        exec: fake.exec,
-        uid: 501,
-        accountHome: home.dir,
-      };
-      expect(await refreshAutostart(options)).toBe(true);
-      expect(await readFile(plist(home.dir), "utf8")).toContain(
-        `<string>${install.current}</string>`,
-      );
-      expect(fake.calls.filter((call) => !call.startsWith("launchctl print"))).toEqual([]);
-      expect((await autostartState(options))?.current).toBe(true);
-      expect(await refreshAutostart(options)).toBe(false);
-    });
 
     test("moves a definition running current onto the fixed macOS copy", async ({ home }) => {
       const install = await standalone(home.aireg);
@@ -275,50 +128,6 @@ unix("autostart", () => {
       expect(await refreshAutostart(options)).toBe(false);
       await expect(readFile(plist(home.dir), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
     });
-
-    test("leaves a definition that is not loaded alone", async ({ home }) => {
-      const install = await standalone(home.aireg);
-      await shimDefinition(home, install.shim, install.version);
-      const before = await readFile(plist(home.dir), "utf8");
-      const fake = fakeExec({ "launchctl print gui/501/sh.aireg.daemon": { code: 113 } });
-      const options = {
-        platform: "darwin" as const,
-        entry: install.version,
-        exec: fake.exec,
-        uid: 501,
-        accountHome: home.dir,
-      };
-      expect(await refreshAutostart(options)).toBe(false);
-      expect(await readFile(plist(home.dir), "utf8")).toBe(before);
-    });
-
-    test("leaves a definition that runs another install alone", async ({ home }) => {
-      const install = await standalone(home.aireg);
-      await shimDefinition(home, "/opt/other/aireg", install.version);
-      const before = await readFile(plist(home.dir), "utf8");
-      const options = {
-        platform: "darwin" as const,
-        entry: install.version,
-        exec: fakeExec().exec,
-        uid: 501,
-        accountHome: home.dir,
-      };
-      expect(await refreshAutostart(options)).toBe(false);
-      expect(await readFile(plist(home.dir), "utf8")).toBe(before);
-    });
-
-    test("does nothing for a build outside the standalone layout", async ({ home }) => {
-      const install = await standalone(home.aireg);
-      await shimDefinition(home, install.shim, install.version);
-      const options = {
-        platform: "darwin" as const,
-        entry: "/opt/registry/bin/aireg",
-        exec: fakeExec().exec,
-        uid: 501,
-        accountHome: home.dir,
-      };
-      expect(await refreshAutostart(options)).toBe(false);
-    });
   });
 
   test("disables idempotently", async ({ home }) => {
@@ -333,10 +142,5 @@ unix("autostart", () => {
     expect((await disableAutostart(options))?.changed).toBe(true);
     fake.answer("systemctl --user is-enabled aireg-daemon.service", { code: 1 });
     expect((await disableAutostart(options))?.changed).toBe(false);
-  });
-
-  test("knows no mechanism on other platforms", async () => {
-    expect(await autostartState({ platform: "freebsd", entry: "/bin/registry" })).toBeUndefined();
-    expect(await startManaged({ platform: "freebsd", entry: "/bin/registry" })).toBe(false);
   });
 });

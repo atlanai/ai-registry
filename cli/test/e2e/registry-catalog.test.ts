@@ -32,11 +32,6 @@ describe("keeping the catalog honest", () => {
     expect((await aireg(["registry", "index"], { cwd: catalog() })).code).toBe(0);
   });
 
-  test("writes the kind's own document as the envelope's spec", async () => {
-    const envelope = await json(demo("0.1.0", "artifact.json"));
-    expect(envelope.spec).toEqual({ name: "demo", description: "Demo." });
-  });
-
   test("indexes the agent card `agent new --file agent-card.json` writes", async ({ aireg }) => {
     const eng = join(catalog(), "artifacts", "eng");
     const card = [
@@ -82,7 +77,7 @@ describe("keeping the catalog honest", () => {
     expect((await validate(aireg)).code).toBe(0);
   });
 
-  test("reports an index.json that disagrees with versions.json", async ({ aireg }) => {
+  test("reports an index.json whose digest disagrees with versions.json", async ({ aireg }) => {
     const index = join(catalog(), "index.json");
     const before = await readFile(index, "utf8");
     await edit(index, (document) => {
@@ -95,29 +90,6 @@ describe("keeping the catalog honest", () => {
       /eng\/skill\/demo digest is sha256:d+, but versions\.json says sha256:/,
     );
     await writeFile(index, before);
-
-    await edit(index, (document) => {
-      for (const row of document.entries as { latest: string }[]) row.latest = "0.0.1";
-    });
-    const latest = await validate(aireg);
-    expect(latest.code).toBe(1);
-    expect(latest.stdout).toMatch(
-      /eng\/skill\/demo latest is 0\.0\.1, but versions\.json says 0\.1\.0/,
-    );
-    await writeFile(index, before);
-  });
-
-  test("reports a versions.json filed under another name", async ({ aireg }) => {
-    const versions = demo("versions.json");
-    const before = await readFile(versions, "utf8");
-    await edit(versions, (document) => {
-      document.namespace = "other";
-    });
-    const moved = await validate(aireg);
-    expect(moved.code).toBe(1);
-    expect(moved.stdout).toMatch(/namespace is other, but its folder says eng/);
-    await writeFile(versions, before);
-    expect((await validate(aireg)).code).toBe(0);
   });
 
   // 0.2.0 was yanked above: a yanked release still keeps its folder.

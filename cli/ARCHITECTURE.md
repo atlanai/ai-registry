@@ -90,21 +90,37 @@ Vitest runs five projects. `pnpm test` runs them all, and `pnpm run test:unit`, 
 
 | Project | Where | What |
 |---|---|---|
-| unit | `src/**/*.test.ts` beside the code, the tests in `scripts/` and `packaging/`, and `test/architecture.test.ts` | One module at a time, in process, and the import directions between layers. |
+| unit | `src/**/*.test.ts` beside the code, the tests in `scripts/` and `packaging/`, and `test/architecture.test.ts` | Logic that is hard to reach through the CLI and costly to get wrong, and the import directions between layers. |
 | integration | `test/integration/` | Several modules together, in process, such as a client driving the daemon. |
-| e2e | `test/e2e/`, `test/scenarios/` | The built CLI in an isolated home, including the root `--help` page; each command's own page is snapshotted by `cli/help/print.test.ts`. |
+| e2e | `test/e2e/`, `test/scenarios/` | The built CLI in an isolated home, as a person uses it. Most tests belong here. |
 | contract | `test/contract/` | The JSON Schemas against the spec, the generated schemas against their definitions, and, in `test/contract/output/<command>.test.ts`, each command's real `--json` data against its published schema. |
 | conformance | `test/conformance/` | Each target against its evidence: what aireg places, and, with `AIREG_CONFORMANCE=1` and the target installed, what the target itself loads. |
 
 A test that starts a daemon runtime, opens a socket or drives a client against a server is an integration test even when it covers one module, under `test/integration/<area>/`; the module's own test file keeps its in-process tests.
-
-A command is tested in two tiers: its `parse`, from argv to options with no I/O, and its `run`, against a test printer or through the built CLI, where the contract test checks the `--json` data and the scenarios check the text.
 
 `test/kit/` holds what tests share: fixtures that give each test its own home, project, daemon and git identity and clean them up, builders for registries, manifests, locks and plans, and one redaction for paths, digests, times and versions. `test/fixtures/` holds static files only.
 
 A scenario in `test/scenarios/*.md` is a CLI session: `$ aireg ...` lines with the output expected, `? <code>` for an exit status, and `file` blocks for what should be on disk. `UPDATE_SCENARIOS=1` rewrites the expected output after a deliberate change.
 
 `pnpm run verify` runs the typecheck, lint, dead-code check, third-party notices check, build, package check and tests.
+
+### What to test
+
+Test what a person using aireg, writing a registry or writing an adapter would notice, at the level where they would notice it.
+
+- A bug fix comes with a regression test that fails without the fix. Add it to the existing file for that area.
+- New or changed user-visible behavior comes with one test where a user sees it: an e2e test through the built CLI, the `--json` contract for output shape, or a conformance test for where a target's files land.
+- Write a unit test only for logic that is hard to reach through the CLI and costly to get wrong: path containment and link guards, secret handling, signature and digest checks, sync conflict decisions, lockfile and manifest parsing, and concurrency.
+- A refactor, a rename, a docs change or internal plumbing needs no new test. The tests that already pass are the proof.
+- Some tests keep a generated file or a doc in step with the code, such as the schemas, the environment and error-code tables, and the target definitions. Keep these.
+
+Before adding a test, check that no existing test covers the behavior. Leave out:
+
+- tests of a private helper, a constant, a type or an internal data shape
+- variants across flag aliases, output formats or near-identical fixtures, unless the variant behaves differently
+- snapshots of wording or formatting, beyond the root `--help` page and the scenarios
+- the same assertion at a second layer
+- mocks of the module's own collaborators where a temporary home, project or registry would do
 
 Lint fails on a function whose cognitive complexity is over 25, a function with more than six parameters, an import cycle, a barrel or `export *` module, an import below other code, a nested ternary, a switch over a union that misses a case, a file name that is not kebab-case, and a test that asserts nothing, asserts conditionally or is named `it`. `biome.json` lists no exceptions per file: fix the code instead.
 

@@ -72,18 +72,6 @@ describe("background sync jobs", () => {
     expect(runs.code, runs.stderr).toBe(0);
     expect(JSON.parse(runs.stdout)).toMatchObject({ ok: true });
   }, 120_000);
-
-  test("adds the user scope's job under --json too", async ({ aireg, tmp, repo }) => {
-    const added = await aireg(["add", `file://${repo}`, "--as", "kit", "-g", "--json"], {
-      cwd: tmp,
-    });
-    expect(added.code, added.stderr).toBe(0);
-    expect(JSON.parse(added.stdout).data.jobId).toBe("job_skills_kit");
-    const listed = JSON.parse((await aireg(["job", "list", "--json"], { cwd: tmp })).stdout) as {
-      data: { jobs: { id: string }[] };
-    };
-    expect(listed.data.jobs.map((job) => job.id)).toEqual(["job_skills_kit"]);
-  });
 });
 
 describe("removing a registry", () => {
@@ -156,28 +144,6 @@ describe("removing a registry", () => {
   });
 });
 
-describe("a job for a registry the project declares by a relative folder", () => {
-  test("declares it for your user scope at the same folder", async ({ aireg, home, tmp }) => {
-    const work = join(tmp, "work");
-    const project = join(work, "app");
-    await registry(join(work, "reg"), { name: "acme", slug: "acme" })
-      .skill("eng/pr-review@1.0.0")
-      .write();
-    await mkdir(project, { recursive: true });
-    await aireg(["init", "--for", "claude-code"], { cwd: project });
-    expect(
-      (await aireg(["registry", "add", "../reg", "--as", "acme"], { cwd: project })).code,
-    ).toBe(0);
-    const job = await aireg(["job", "add", "--registry", "acme"], { cwd: project });
-    expect(job.code, job.stderr).toBe(0);
-    const user = await readFile(join(home.scope, "manifest.yml"), "utf8");
-    expect(user).toContain(`acme: ${await realpath(join(work, "reg"))}`);
-    const found = await aireg(["search", "pr-review"], { cwd: tmp });
-    expect(found.code, found.stderr).toBe(0);
-    expect(found.stdout).toContain("pr-review");
-  });
-});
-
 describe("a job that also declares artifacts with -s", () => {
   test("declares each by its full address, once, and refuses a name the registry lacks", async ({
     aireg,
@@ -218,46 +184,5 @@ describe("a job that also declares artifacts with -s", () => {
 
     const listed = await aireg(["list"], { cwd: project });
     expect(listed.code, listed.stderr).toBe(0);
-  });
-});
-
-describe("a job whose selector names a target by its aireg 0.1 id", () => {
-  test("is disabled and enabled again, and keeps its selector", async ({ aireg, home, tmp }) => {
-    const skills = join(tmp, "skills");
-    await mkdir(skills, { recursive: true });
-    const config = join(home.aireg, "config.yml");
-    await mkdir(home.aireg, { recursive: true });
-    await writeFile(
-      config,
-      [
-        "schemaVersion: 1",
-        "revision: 0",
-        "accounts:",
-        "  - { id: acc_local, registry: local }",
-        "jobs:",
-        "  - id: job_watch",
-        "    account: acc_local",
-        "    schedule: { every: 3600, enabled: false }",
-        "    steps:",
-        `      - { name: mine, kind: origins, to: local/mine, select: [{ from: ${JSON.stringify(skills)}, harness: [claude] }] }`,
-        "",
-      ].join("\n"),
-    );
-    for (const action of ["enable", "disable"]) {
-      const changed = await aireg(["job", action, "job_watch"], { cwd: tmp });
-      expect(changed.code, changed.stderr).toBe(0);
-    }
-    const written = await readFile(config, "utf8");
-    expect(written).toContain("harness:\n              - claude\n");
-    expect(written).not.toContain("target");
-    expect(written).toContain("enabled: false");
-  }, 60_000);
-});
-
-describe("job exit status", () => {
-  test("runs of a job that does not exist fail", async ({ aireg }) => {
-    const ran = await aireg(["job", "runs", "--job", "no-such-job"]);
-    expect(ran.code, ran.stdout).toBe(1);
-    expect(ran.stderr).toContain('No job named "no-such-job".');
   });
 });

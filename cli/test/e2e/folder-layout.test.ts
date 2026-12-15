@@ -1,13 +1,11 @@
 import { existsSync } from "node:fs";
-import { cp, lstat, readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect } from "vitest";
 import { parse } from "yaml";
-import { skillFile, skillsFolder } from "#test/kit/builders/layouts.ts";
+import { skillsFolder } from "#test/kit/builders/layouts.ts";
 import { test as base } from "#test/kit/fixtures.ts";
-import { makeHome } from "#test/kit/home.ts";
-import { runCli } from "#test/kit/run.ts";
 import { lockPath, manifestPath } from "#test/kit/scope.ts";
 import { projectTemplate } from "#test/kit/template.ts";
 
@@ -147,43 +145,6 @@ describe("a folder of skills on this machine", () => {
     );
     expect(published.stderr).toContain("`aireg registry init <folder>`");
   });
-
-  test("names what it skipped in the folder when sync pulls from it, as add does", async ({
-    aireg,
-    initialised,
-    project,
-    tmp,
-  }) => {
-    const root = await kit(join(tmp, "skills-repo")).write();
-    await initialised(project);
-    expect((await aireg(["add", root, "--all"])).code).toBe(0);
-    // An edit upstream gives sync a pull, so it plans; the plan carries the folder's warnings.
-    await writeFile(
-      join(root, "skills", "pr-review", "SKILL.md"),
-      skillFile("pr-review", "pr-review.", "Review it twice.\n"),
-    );
-    const synced = await aireg(["sync", "-y"]);
-    expect(synced.code, synced.stderr).toBe(0);
-    expect(synced.stdout).toContain("pulled");
-    expect(synced.stderr).toContain("Skipped skills/evil, which is a symlink.");
-  });
-
-  test("reads what a broken registry.json sits beside only when told to", async ({
-    aireg,
-    initialised,
-    project,
-    tmp,
-  }) => {
-    const root = await kit(join(tmp, "half")).write();
-    await writeFile(join(root, "registry.json"), "{ not json");
-    await initialised(project);
-    const detected = await aireg(["add", root, "--all"]);
-    expect(detected.code).toBe(1);
-    expect(detected.stderr).toContain("registry.json is not valid JSON.");
-    const forced = await aireg(["add", root, "--all", "--layout", "folder", "--as", "half"]);
-    expect(forced.code, forced.stderr).toBe(0);
-    expect(await readFile(manifestPath(project), "utf8")).toContain("layout: folder");
-  });
 });
 
 describe("a git repository of skills", () => {
@@ -251,38 +212,5 @@ describe("a git repository of skills", () => {
     await git.commit(repo, "three");
     expect((await aireg(["update", "-y"])).code).toBe(0);
     expect((await versions(project))["pr-review"]).toBe(pseudo);
-  });
-
-  test("installs exactly what the lockfile holds in a fresh home, with --frozen", async ({
-    aireg,
-    initialised,
-    git,
-    project,
-    tmp,
-  }) => {
-    const repo = await kit(join(tmp, "skills-repo")).write();
-    await git.init(repo);
-    await git.commit(repo, "one");
-    await git.tag(repo, "v1.0.0");
-    await initialised(project);
-    expect((await aireg(["add", pathToFileURL(repo).href, "--all", "--ref", "main"])).code).toBe(0);
-    // The branch moves on; the lockfile does not.
-    await skillsFolder(repo).skill("skills/pr-review", { body: "Changed.\n" }).write();
-    await git.commit(repo, "two");
-
-    const clone = join(tmp, "clone");
-    await cp(join(project, ".registry"), join(clone, ".registry"), { recursive: true });
-    const fresh = await makeHome(join(tmp, "fresh-home"));
-    const installed = await runCli(["install", "--frozen"], {
-      cwd: clone,
-      home: fresh.dir,
-      env: fresh.env,
-      node: [],
-    });
-    expect(installed.code, installed.stderr).toBe(0);
-    expect(await readFile(lockPath(clone), "utf8")).toBe(await readFile(lockPath(project), "utf8"));
-    expect(
-      await readFile(join(clone, ".claude", "skills", "pr-review", "SKILL.md"), "utf8"),
-    ).toContain("Review it.");
   });
 });

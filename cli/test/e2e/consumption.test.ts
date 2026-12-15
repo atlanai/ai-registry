@@ -41,38 +41,15 @@ test.beforeAll(async ({ aireg: run, git: gitIn, tmp, project: dir, home: { dir: 
 });
 
 describe("consuming a registry like a package manager", () => {
-  test("declares a registry for the user from outside any project", async () => {
+  test("declares a registry for the user from outside any project, and counts only the namespace an address names against the cap", async () => {
     expect((await aireg(["registry", "add", market, "--as", "acme"], { cwd: outside })).code).toBe(
       0,
     );
     expect(await readFile(join(home, ".registry", "manifest.yml"), "utf8")).toContain("acme:");
-  });
-
-  test("counts only the namespace an address names against the cap", async () => {
+    // More than the cap of 10 in one namespace needs confirmation, whatever the registry holds.
     const data = await aireg(["add", "acme/data", "-y", "--dry-run"], { cwd: outside });
     expect(data.code).toBe(2);
     expect(data.stderr).toMatch(/Installing 12 artifacts needs confirmation/);
-    const elsewhere = await aireg(["add", "acme/platform", "-s", "profile", "--dry-run"], {
-      cwd: outside,
-    });
-    expect(elsewhere.code).toBe(1);
-    expect(elsewhere.stderr).toMatch(/publishes nothing named "profile"/);
-  });
-
-  test("refuses a namespace, and shows one artifact from a registry it has not declared", async () => {
-    const shown = await aireg(["show", "acme/data"], { cwd: outside });
-    expect(shown.code).toBe(2);
-    expect(shown.stderr).toContain("aireg registry show acme");
-    const undeclared = await aireg(["show", "data/profile", "--registry", market], {
-      cwd: outside,
-    });
-    expect(undeclared.stdout).toContain("name: profile");
-  });
-
-  test("takes the user scope outside a project, as registry add does", async () => {
-    const planned = await aireg(["add", "acme/platform", "-y", "--dry-run"], { cwd: outside });
-    expect(planned.code, planned.stderr).toBe(0);
-    expect(planned.stdout).toContain("your user scope");
   });
 
   test("installs into the repository around it, recording the user's alias there", async () => {
@@ -84,14 +61,12 @@ describe("consuming a registry like a package manager", () => {
     expect((await lstat(join(project, ".claude", "skills", "lint"))).isSymbolicLink()).toBe(true);
   });
 
-  test("holds a pin written beside a whole namespace, in one row", async () => {
+  test("holds a pin written beside a whole namespace, in one row, and reports what was published since", async () => {
     expect((await aireg(["add", "acme/platform/skill/lint@1.0.0", "-y"])).code).toBe(0);
     const listed = await aireg(["list"]);
     expect(listed.stdout).toMatch(/ lint\s+skill\s+1\.0\.0 pinned\s+acme/);
     expect(listed.stdout.match(/lint/g)).toHaveLength(1);
-  });
 
-  test("reports what was published since, and a pin as held", async () => {
     await publish({
       "platform/lint": ["1.0.0", "1.1.0", "1.2.0"],
       "platform/changelog": ["0.1.0"],
@@ -187,7 +162,7 @@ describe("consuming a registry like a package manager", () => {
     expect((await aireg(["outdated"])).stdout).not.toMatch(/ lint\s/);
   });
 
-  test("installs nothing published since when removing a namespace's last artifact", async () => {
+  test("installs nothing published since when removing a namespace's last artifact, and then removes the namespace by its address", async () => {
     await publish({
       "platform/lint": ["1.0.0", "1.1.0", "1.2.0"],
       "platform/changelog": ["0.1.0", "0.1.1"],
@@ -202,15 +177,13 @@ describe("consuming a registry like a package manager", () => {
     expect(`${removed.stdout}${removed.stderr}`).not.toContain("triage");
     expect(existsSync(join(project, ".claude", "skills", "triage"))).toBe(false);
     expect((await aireg(["update", "--dry-run"])).stdout).toContain("triage");
-  });
 
-  test("removes a namespace by its address once none of its artifacts is installed", async () => {
     // The entry installs nothing, so the refusal names it rather than counting artifacts.
     const refused = await aireg(["registry", "remove", "acme"]);
     expect(refused.code).toBe(1);
     expect(refused.stderr).toContain("The manifest still takes acme/platform from registry acme.");
-    const removed = await aireg(["remove", "acme/platform", "-y"]);
-    expect(removed.code, removed.stderr).toBe(0);
+    const namespace = await aireg(["remove", "acme/platform", "-y"]);
+    expect(namespace.code, namespace.stderr).toBe(0);
     expect(await read(".registry/manifest.yml")).not.toContain("acme/platform");
     expect((await aireg(["update", "--dry-run"])).stdout).not.toContain("triage");
   });

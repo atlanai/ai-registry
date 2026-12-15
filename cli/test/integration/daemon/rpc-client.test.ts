@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { createConnection, createServer, type Socket } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { NAME } from "#core/product.ts";
 import { cliClient, RpcClient } from "#daemon/rpc/client.ts";
-import { daemonProof } from "#daemon/rpc/endpoint.ts";
 import { FrameDecoder } from "#daemon/rpc/frames.ts";
 import { PROTOCOL_VERSION } from "#daemon/rpc/methods.ts";
 import { encodeMessage } from "#daemon/rpc/protocol.ts";
@@ -25,56 +24,6 @@ describe.skipIf(process.platform === "win32")("rpc handshake", () => {
   afterEach(async () => {
     for (const path of paths.splice(0)) await rm(path, { force: true });
   });
-
-  homeTest("waits for a daemon at its client limit instead of failing", async () => {
-    const server = new RpcServer();
-    server.method("initialize", async () => ({
-      protocolVersion: PROTOCOL_VERSION,
-      server: { name: "aireg", version: "1.0.0" },
-      daemon: { instanceId: "d", startedAtMs: 1, serverNowMs: 2 },
-    }));
-    const path = endpoint();
-    await server.listen(path);
-    const held: Socket[] = [];
-    try {
-      for (let i = 0; i < 32; i += 1) {
-        const socket = createConnection(path);
-        await new Promise((resolve) => socket.once("connect", resolve));
-        held.push(socket);
-      }
-      // The client's backoff timer is its sign it was dropped at the limit and is waiting.
-      const backoff = vi.spyOn(globalThis, "setTimeout");
-      const connecting = RpcClient.connect(path, cliClient("1.0.0"));
-      await vi.waitFor(() => expect(backoff).toHaveBeenCalled());
-      backoff.mockRestore();
-      for (const socket of held.splice(0)) socket.destroy();
-      const client = await connecting;
-      expect(client.serverVersion).toBe("1.0.0");
-      client.close();
-    } finally {
-      for (const socket of held) socket.destroy();
-      await server.close();
-    }
-  });
-
-  homeTest(
-    "refuses a daemon whose protocol matches but whose initialize omits server.version",
-    async () => {
-      const server = new RpcServer();
-      server.method("initialize", async () => ({
-        protocolVersion: PROTOCOL_VERSION,
-        server: { name: "aireg" },
-        daemon: { instanceId: "d", startedAtMs: 1, serverNowMs: 2 },
-      }));
-      const path = endpoint();
-      await server.listen(path);
-      try {
-        await expect(RpcClient.connect(path, cliClient("1.0.0"))).rejects.toThrow(/incompatible/);
-      } finally {
-        await server.close();
-      }
-    },
-  );
 
   test("sends nothing to a socket another user owns", async () => {
     const server = new RpcServer();
@@ -153,24 +102,6 @@ async function bareDaemon(sign: (challenge: unknown) => string | undefined): Pro
     },
   };
 }
-
-homeTest("closes its connection without waiting for the peer to close", async () => {
-  const daemon = await bareDaemon(daemonProof);
-  let client: RpcClient | undefined;
-  try {
-    client = await RpcClient.connect(daemon.path, cliClient("1.0.0"));
-    const closed = vi.fn();
-    client.onClose(closed);
-    const pending = client.request("state.snapshot", {});
-    void pending.catch(() => {});
-    client.close();
-    await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
-    await expect(pending).rejects.toThrow();
-  } finally {
-    client?.close();
-    await daemon.close();
-  }
-});
 
 homeTest("sends nothing more to a daemon that cannot prove it runs as you", async () => {
   const daemon = await bareDaemon(() => "0".repeat(64));

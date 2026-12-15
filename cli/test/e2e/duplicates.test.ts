@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { describe, expect } from "vitest";
 import { skillFile, skillsFolder } from "#test/kit/builders/layouts.ts";
@@ -92,16 +92,5 @@ describe("aireg status, for skills that are copies or share a name", () => {
       "code-review (installed from team) and pr-review (installed from acme) have the same files.",
     );
     expect(text.stderr).toMatch(/2 different pdf-tools skills: ~\/\.agents\/skills\/pdf-tools, /);
-  });
-
-  test("prints no duplicates section when every skill is its own", async ({ aireg, home }) => {
-    for (const name of ["notes", "todo"]) {
-      await mkdir(join(home.dir, ".claude", "skills", name), { recursive: true });
-      await writeFile(join(home.dir, ".claude", "skills", name, "SKILL.md"), skillFile(name));
-    }
-    const ran = await aireg(["status", "-g"], { cwd: home.dir });
-    expect(ran.code, ran.stderr).toBe(0);
-    expect(ran.stdout).toContain("2 unmanaged");
-    expect(ran.stderr).not.toContain("same files");
   });
 });

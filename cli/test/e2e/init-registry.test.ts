@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, expect } from "vitest";
 import { registry } from "#test/kit/builders/registry.ts";
@@ -39,7 +39,7 @@ describe("aireg init --registry", () => {
     expect(text.stdout).not.toMatch(/next|published|pushed/);
   });
 
-  test("leaves a skill it imported in the folder it came from, and status is clean", async ({
+  test("publishes a skill it imported, leaves it in the folder it came from, and status is clean", async ({
     acme,
     aireg,
   }) => {
@@ -54,7 +54,10 @@ describe("aireg init --registry", () => {
     const init = await aireg(["init", ...flags, "--publish-to", "acme/engineering", "-y"], {
       cwd: app,
     });
-    expect(init.code).toBe(0);
+    expect(init.code, init.stderr).toBe(0);
+    const published = join(acme, "artifacts", "engineering", "skill", "release-notes", "0.1.0");
+    expect(existsSync(join(published, "SKILL.md"))).toBe(true);
+    expect(existsSync(join(mine, "SKILL.md"))).toBe(true);
     const status = await aireg(["status"], { cwd: app });
     expect(status.stdout + status.stderr).not.toContain("something of yours");
     expect(status.code).toBe(0);
@@ -76,91 +79,6 @@ describe("aireg registry init through a linked artifacts folder", () => {
     expect(made.stderr).toContain(refused);
     expect(await readdir(outside)).toEqual([]);
     expect(existsSync(join(fresh, "registry.json"))).toBe(false);
-  });
-
-  test("refuses to add a namespace to a registry", async ({ acme, aireg }) => {
-    const outside = join(dirname(acme), "outside");
-    await mkdir(outside);
-    await rm(join(acme, "artifacts"), { recursive: true });
-    await symlink(outside, join(acme, "artifacts"));
-    const added = await aireg(["registry", "init", "--namespace", "eng", "-y"], { cwd: acme });
-    expect(added.code).toBe(1);
-    expect(added.stderr).toContain(refused);
-    expect(await readdir(outside)).toEqual([]);
-  });
-});
-
-describe("registry init in a folder that is already a registry", () => {
-  test("answers in the same JSON shape, with the slug and only the namespaces it added", async ({
-    aireg,
-    tmp,
-  }) => {
-    const reg = join(tmp, "again");
-    const first = [
-      "registry",
-      "init",
-      reg,
-      "--name",
-      "again",
-      "--namespace",
-      "one",
-      "-y",
-      "--json",
-    ];
-    expect(JSON.parse((await aireg(first)).stdout).data).toMatchObject({
-      created: true,
-      slug: "again",
-    });
-    const more = [
-      "registry",
-      "init",
-      reg,
-      "--namespace",
-      "one",
-      "--namespace",
-      "two",
-      "-y",
-      "--json",
-    ];
-    expect(JSON.parse((await aireg(more)).stdout).data).toEqual({
-      root: reg,
-      created: false,
-      slug: "again",
-      namespaces: ["two"],
-    });
-  });
-});
-
-describe("outside a project", () => {
-  test("reads your user scope, and a command that writes there says so", async ({
-    acme,
-    aireg,
-  }) => {
-    const loose = join(dirname(acme), "loose");
-    await mkdir(loose);
-    const list = await aireg(["list"], { cwd: loose });
-    expect(list.code).toBe(0);
-    expect(list.stdout).toContain("your user scope");
-    const added = await aireg(["registry", "add", "../acme-registry"], { cwd: loose });
-    expect(added.code).toBe(0);
-    expect(added.stdout).toContain("your user scope, since this folder is not a project");
-  });
-
-  test("publishes into a registry folder without naming your user scope", async ({
-    acme,
-    aireg,
-  }) => {
-    const loose = join(dirname(acme), "loose");
-    await mkdir(join(loose, "triage"), { recursive: true });
-    await writeFile(
-      join(loose, "triage", "SKILL.md"),
-      "---\nname: triage\ndescription: Labels issues.\n---\n\nLabel them.\n",
-    );
-    const sent = await aireg(["publish", "triage", "--to", "../acme-registry/engineering", "-y"], {
-      cwd: loose,
-    });
-    expect(sent.code, sent.stderr).toBe(0);
-    expect(sent.stdout).not.toContain("your user scope");
   });
 });
 

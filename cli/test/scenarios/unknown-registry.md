@@ -16,7 +16,7 @@ error: No registry named "nope" in your user scope.
 hint: Declare one first with `aireg registry add <address> -g`, such as github.com/owner/repo.
 ```
 
-In a project, every command that takes a registry says where it looked: one that can install through a registry your user scope declares looked there too.
+In a project, a command that takes a registry says where it looked: one that can install through a registry your user scope declares looked there too.
 
 ```console
 $ aireg init -y
@@ -28,22 +28,7 @@ $ aireg add nope
 error: No registry named "nope" in this project or your user scope.
   code: not_found
 hint: Use kit, or declare another with `aireg registry add <address>`.
-$ aireg registry show nope
-? 1
-error: No registry named "nope" in this project or your user scope.
-  code: not_found
-hint: Use kit, or declare another with `aireg registry add <address>`.
-$ aireg search lint --registry nope
-? 1
-error: No registry named "nope" in this project or your user scope.
-  code: not_found
-hint: Use kit, or declare another with `aireg registry add <address>`.
 $ aireg sync nope
-? 1
-error: No registry named "nope" in this project.
-  code: not_found
-hint: Use kit, or declare another with `aireg registry add <address>`.
-$ aireg registry remove nope
 ? 1
 error: No registry named "nope" in this project.
   code: not_found

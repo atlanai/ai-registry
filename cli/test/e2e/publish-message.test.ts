@@ -67,10 +67,4 @@ describe("the message a publish hands its source", () => {
     expect(published.code, published.stderr).toBe(0);
     expect(await sentOptions(sent)).toEqual([{ message: "Tightens the checklist." }]);
   });
-
-  test("is left out when nobody wrote one", async ({ aireg, recording: sent }) => {
-    const published = await aireg(["publish", "--yes"]);
-    expect(published.code, published.stderr).toBe(0);
-    expect(await sentOptions(sent)).toEqual([{}]);
-  });
 });

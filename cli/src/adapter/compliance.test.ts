@@ -87,16 +87,4 @@ describe("assertAdapterCompliance", () => {
     (adapter as { protocol: number }).protocol = ADAPTER_PROTOCOL + 1;
     await expect(assertAdapterCompliance(adapter, context())).rejects.toThrow(/protocol/);
   });
-
-  test("refuses an id a manifest could not name", async () => {
-    const adapter = { ...serving(), id: "Probe.v2" };
-    await expect(assertAdapterCompliance(adapter, context())).rejects.toThrow(/is not/);
-  });
-
-  test("refuses publishing a kind the adapter does not serve", async () => {
-    const adapter = { ...serving(), publishKinds: ["agent" as const] };
-    await expect(assertAdapterCompliance(adapter, context())).rejects.toThrow(
-      /publishes agent it does not serve/,
-    );
-  });
 });

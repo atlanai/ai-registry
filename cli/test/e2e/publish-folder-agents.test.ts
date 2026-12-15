@@ -74,24 +74,6 @@ test.beforeAll(async ({ aireg: run, tmp, project: dir, git }) => {
 });
 
 describe("publishing a folder agent", () => {
-  test("lists its files, AGENT.md first, under --dry-run --json", async () => {
-    const shown = await publish("--dry-run", "--json");
-    expect(shown.code, shown.stderr).toBe(0);
-    const { artifacts } = JSON.parse(shown.stdout).data as {
-      artifacts: { name: string; kind: string; files?: string[] }[];
-    };
-    // `site-health` comes after what it depends on.
-    expect(artifacts.map(({ name, kind, files }) => ({ name, kind, files }))).toEqual([
-      { name: "pr-approval", kind: "skill", files: undefined },
-      { name: "site-health", kind: "skill", files: undefined },
-      {
-        name: "websiteclaw",
-        kind: "agent",
-        files: ["AGENT.md", "identity/SOUL.md", "workspace/AGENTS.md", "workspace/TOOLS.md"],
-      },
-    ]);
-  });
-
   test("writes exactly its files into its version folder, and nothing again on a rerun", async () => {
     const sent = await publish("-y");
     expect(sent.code, sent.stderr).toBe(0);

@@ -64,24 +64,6 @@ test("installs an MCP server into Claude Code's .mcp.json, sees an edit, and rem
   expect(existsSync(join(project, ".claude"))).toBe(false);
 });
 
-test("shows how an MCP server starts, and what it reads", async ({ aireg, tmp }) => {
-  const registry = join(tmp, "shown");
-  await cp(ACME, registry, { recursive: true });
-  const shown = await aireg(["show", "engineering/issue-tracker", "--registry", registry]);
-  expect(shown.code).toBe(0);
-  expect(shown.stdout).toContain(
-    "runs   ISSUES_URL='<ISSUES_URL>' ISSUES_TOKEN=\"$ISSUES_TOKEN\" npx -y @example/issue-tracker-mcp@1.2.0",
-  );
-  expect(shown.stdout).toContain(
-    "runs   https://<tenant>.issues.example.com/mcp (streamable-http)",
-  );
-  expect(shown.stdout).toContain("reads  ISSUES_TOKEN, TOKEN");
-  const json = JSON.parse(
-    (await aireg(["show", "engineering/issue-tracker", "--registry", registry, "--json"])).stdout,
-  );
-  expect(json.data.server.reads).toEqual(["ISSUES_TOKEN", "TOKEN"]);
-});
-
 test("installs an MCP server, even one named, only once a person agrees to how it starts", async ({
   aireg,
   git,

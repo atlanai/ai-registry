@@ -14,7 +14,7 @@ export interface AdapterUpdateDeps {
 }
 
 /** The version of an origin install; a module path the user wrote is theirs to manage. */
-export function originVersion(id: string, specifier: string): string | undefined {
+function originVersion(id: string, specifier: string): string | undefined {
   const version = specifier.split("/")[3] ?? "";
   const parsed = parseVersion(version);
   if (parsed === undefined || formatVersion(parsed) !== version) return undefined;

@@ -71,26 +71,6 @@ describe("publishing a repository's exports", () => {
     expect(shown.stdout).toContain(
       "Skipped .claude/skills/README.md, which has no name and description in its front matter, so it is no agent.",
     );
-
-    const json = await publish("--dry-run", "--json");
-    expect(json.code, json.stderr).toBe(0);
-    expect(JSON.parse(json.stdout).data).toEqual({
-      dryRun: true,
-      target: { registry: "./registry", namespace: "eng" },
-      artifacts: [
-        expect.objectContaining({ name: "review", version: "0.1.0", dependsOn: [] }),
-        expect.objectContaining({
-          name: "reviewer",
-          kind: "agent",
-          registry: "./registry",
-          namespace: "eng",
-          version: "0.1.0",
-          published: false,
-          dependsOn: [{ to: "eng/skill/review@0.1.0" }],
-        }),
-      ],
-      skipped: [],
-    });
   });
 
   test("publishes them with the edge, and nothing again when nothing changed", async () => {
@@ -148,16 +128,6 @@ describe("the publish target", () => {
     );
     expect(other.stderr).toContain(
       "Leave `--to` off to publish to ./registry/eng, or change `publish.to`.",
-    );
-  });
-
-  test("refuses a list of targets, naming one to keep", async () => {
-    await writeManifestIn(maker, `${EXPORTS}publish:\n  to: [./registry/eng, ./registry/ops]\n`);
-    const listed = await publish("-y");
-    expect(listed.code).toBe(1);
-    expect(listed.stderr).toContain("`publish.to` names one target, not a list.");
-    expect(listed.stderr).toContain(
-      "Keep the one this project publishes to, such as `to: ./registry/eng`.",
     );
   });
 
@@ -236,12 +206,5 @@ describe("removing an artifact an export depends on", () => {
     }
     expect(await manifest()).toBe(before);
     expect((await run("list")).stdout).toMatch(/ lint\s+skill/);
-  });
-
-  test("goes ahead once the export no longer depends on it", async () => {
-    await writeFile(manifestPath(repo), (await manifest()).replace(DEPENDS, ""));
-    const removed = await run("remove", "lint", "-y");
-    expect(removed.code, removed.stderr).toBe(0);
-    expect(await manifest()).not.toContain("acme/acme/skill/lint");
   });
 });

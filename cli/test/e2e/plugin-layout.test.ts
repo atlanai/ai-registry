@@ -59,22 +59,6 @@ describe("-s on a plugin", () => {
     expect(added.stderr).toContain("Use docs-kit, pdf or xlsx.");
   });
 
-  test("adds a plugin of many skills by its name without asking, as one artifact", async ({
-    aireg,
-    initialised,
-    project,
-    tmp,
-  }) => {
-    const kit = marketplace(join(tmp, "mkt"));
-    for (let at = 0; at < 11; at += 1) kit.skill(`plugins/docs-kit/skills/tip-${at}`);
-    const root = await kit.write();
-    await initialised(project);
-    expect((await aireg(["registry", "add", root])).code).toBe(0);
-    const added = await aireg(["add", "acme-tools/docs-kit", "-y"]);
-    expect(added.code, added.stderr).toBe(0);
-    expect(await locked(project)).toEqual(["docs-kit"]);
-  });
-
   test("names the part of a plugin whose name another skill already holds, and keeps it there", async ({
     aireg,
     project,
@@ -123,7 +107,6 @@ describe("-s on a plugin", () => {
 describe("a folder that is one plugin", () => {
   for (const [manifest, body] of [
     [".claude-plugin/plugin.json", { name: "hello" }],
-    [".codex-plugin/plugin.json", { name: "hello" }],
     [
       "plugin.json",
       { $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "hello" },

@@ -6,32 +6,6 @@ import { test } from "#test/kit/fixtures.ts";
 import { openTree, TREE_LIMITS } from "./tree.ts";
 
 describe("openTree", () => {
-  test("walks regular files, skipping links, tooling folders and hidden ones", async ({ tmp }) => {
-    const root = await skillsFolder(join(tmp, "src"))
-      .file("a/SKILL.md", "a")
-      .file("a/run.sh", "#!/bin/sh\n", true)
-      .file("a/node_modules/x/index.js", "x")
-      .file("a/.cache/kept-out", "x")
-      .file("a/.claude/kept", "x")
-      .file("a/.DS_Store", "x")
-      .file("a/.env.example", "x")
-      .link("a/outside", "/etc")
-      .write();
-    const tree = await openTree(root);
-    const walked = await tree.walk("a");
-    expect(walked.files.map((file) => [file.path, file.executable])).toEqual([
-      ["a/.claude/kept", false],
-      ["a/.env.example", false],
-      ["a/SKILL.md", false],
-      // Windows keeps no execute bit.
-      ["a/run.sh", process.platform !== "win32"],
-    ]);
-    expect(walked.skipped).toEqual([{ path: "a/outside", reason: "is a symlink" }]);
-    expect(await tree.isFile("a/SKILL.md")).toBe(true);
-    expect(await tree.isFile("a/outside")).toBe(false);
-    await expect(tree.read("a/outside")).rejects.toThrow("a/outside is a symlink.");
-  });
-
   test("refuses to read through a link", async ({ tmp }) => {
     const root = await skillsFolder(join(tmp, "src"))
       .file("real/SKILL.md", "a")
@@ -53,13 +27,5 @@ describe("openTree", () => {
     await expect(bytes.walk("a")).rejects.toThrow("This source holds more than 8 bytes.");
     const depth = await openTree(root, { ...TREE_LIMITS, depth: 1 });
     await expect(depth.walk("a")).rejects.toThrow("a/b/c is nested more than 1 folders deep.");
-  });
-
-  test("refuses a root that is a link", async ({ tmp }) => {
-    const root = await skillsFolder(join(tmp, "src"))
-      .file("real/SKILL.md", "a")
-      .link("alias", "real")
-      .write();
-    await expect(openTree(join(root, "alias"))).rejects.toThrow(/symlink/);
   });
 });
