@@ -9,6 +9,7 @@ import { test } from "#test/kit/fixtures.ts";
 import { testRoot } from "#test/kit/temp.ts";
 import { executeSync } from "./execute.ts";
 import { RunScopeError } from "./narrow.ts";
+import type { RemoteMutationHooks } from "./remote.ts";
 import type { Scan } from "./scan.ts";
 import type { ScopeWork } from "./work.ts";
 
@@ -204,7 +205,7 @@ test("closes every source each scan opened once the run ends, even when it fails
     signal: new AbortController().signal,
     hooks,
   });
-  expect(opened).toHaveLength(2);
+  expect(opened).toHaveLength(1);
   for (const close of opened) expect(close).toHaveBeenCalledTimes(1);
 
   opened.length = 0;
@@ -212,12 +213,14 @@ test("closes every source each scan opened once the run ends, even when it fails
   await expect(
     executeSync({ work: job, account, mode: "sync", signal: new AbortController().signal, hooks }),
   ).rejects.toThrow("disk full");
-  expect(opened).toHaveLength(2);
+  expect(opened).toHaveLength(1);
   for (const close of opened) expect(close).toHaveBeenCalledTimes(1);
 });
 
 test("rebases on the lock as it is inside the lease, not as it was outside", async () => {
   // A concurrent run settled `alpha` while this one was still classifying.
+  const settled = { ...loaded, lock: { registries: {}, artifacts: { alpha: { name: "alpha" } } } };
+  load.mockResolvedValueOnce(loaded).mockResolvedValue(settled);
   scan
     .mockResolvedValueOnce(scanOf([item("alpha", "pull"), item("beta", "pull")]))
     .mockResolvedValue(scanOf([item("alpha", "synced"), item("beta", "pull")], ["alpha"]));
@@ -236,6 +239,47 @@ test("rebases on the lock as it is inside the lease, not as it was outside", asy
 
   // `alpha` is settled and recorded, so only `beta` is still this run's to write.
   expect(namesPassedToApply()).toEqual(["beta"]);
+});
+
+test("applies what it reported though the registry answers differently a moment later", async () => {
+  // Nothing else wrote the scope, yet a second read would no longer serve `fresh` and
+  // would still serve `gone`.
+  scan
+    .mockResolvedValueOnce(scanOf([item("fresh", "pull"), item("gone", "pull-delete")]))
+    .mockResolvedValue(scanOf([item("gone", "synced")], ["gone"]));
+  mutateRemote.mockResolvedValue({ published: new Set<string>(), archived: new Set<string>() });
+
+  const result = await executeSync({
+    work: job,
+    account,
+    mode: "sync",
+    signal: new AbortController().signal,
+    hooks,
+  });
+
+  expect(namesPassedToApply()).toEqual(["fresh", "gone"]);
+  expect(result.counts.changed).toBe(2);
+  expect(scan).toHaveBeenCalledTimes(1);
+});
+
+test("counts nothing changed for an item another writer settled while the run waited", async () => {
+  const settled = { ...loaded, lock: { registries: {}, artifacts: { alpha: { name: "alpha" } } } };
+  load.mockResolvedValueOnce(loaded).mockResolvedValue(settled);
+  scan
+    .mockResolvedValueOnce(scanOf([item("alpha", "pull"), item("beta", "pull")]))
+    .mockResolvedValue(scanOf([item("alpha", "synced"), item("beta", "pull")], ["alpha"]));
+  mutateRemote.mockResolvedValue({ published: new Set<string>(), archived: new Set<string>() });
+
+  const result = await executeSync({
+    work: job,
+    account,
+    mode: "sync",
+    signal: new AbortController().signal,
+    hooks,
+  });
+
+  expect(namesPassedToApply()).toEqual(["beta"]);
+  expect(result.counts.changed).toBe(1);
 });
 
 test("records an artifact that agrees with the registry but is locked nowhere", async () => {
@@ -285,9 +329,6 @@ test("records a newer upstream identity when its bytes already match the copy", 
 
 test("applies the re-scan's classification, not the stale one, after a publish", async () => {
   scan
-    .mockResolvedValueOnce(
-      scanOf([item("alpha", "publish"), item("beta", "synced")], ["alpha", "beta"]),
-    )
     .mockResolvedValueOnce(
       scanOf([item("alpha", "publish"), item("beta", "synced")], ["alpha", "beta"]),
     )
@@ -400,6 +441,44 @@ test("a publish the catalog has not listed yet stays changed, not attention", as
   expect(result.state).toBe("succeeded");
   expect(result.counts.attention).toBe(0);
   expect(namesPassedToApply()).toEqual(["alpha"]);
+});
+
+// A job that keeps sending what the source already holds would otherwise never back off.
+describe("a publish the source wrote nothing for", () => {
+  const sending = (answer: (hooks: RemoteMutationHooks) => void, published: string[]) => {
+    scan
+      .mockResolvedValueOnce(scanOf([item("alpha", "publish")], ["alpha"]))
+      .mockResolvedValueOnce(scanOf([item("alpha", "publish")], ["alpha"]))
+      .mockResolvedValue(scanOf([]));
+    mutateRemote.mockImplementation(async ({ hooks: sent }: { hooks: RemoteMutationHooks }) => {
+      sent.sent?.("alpha");
+      answer(sent);
+      return { published: new Map(published.map((name) => [name, "1.0.0"])), archived: new Set() };
+    });
+    return executeSync({
+      work: job,
+      account,
+      mode: "sync",
+      signal: new AbortController().signal,
+      hooks,
+    });
+  };
+
+  test("counts as unchanged when the source already held these bytes", async () => {
+    const result = await sending((sent) => sent.unchanged?.("alpha"), ["alpha"]);
+
+    expect(result.state).toBe("succeeded");
+    expect(result.counts).toMatchObject({ changed: 0, skipped: 1 });
+    // Still recorded, so the lock agrees with what the source serves.
+    expect(namesPassedToApply()).toEqual(["alpha"]);
+  });
+
+  test("counts as attention, not changed, while the source holds it for review", async () => {
+    const result = await sending((sent) => sent.held?.("alpha", "in review"), []);
+
+    expect(result.state).toBe("attention");
+    expect(result.counts).toMatchObject({ changed: 0, attention: 1 });
+  });
 });
 
 test("refuses a ref that reaches nothing instead of reporting an empty success", async () => {

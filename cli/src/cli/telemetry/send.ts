@@ -5,6 +5,7 @@ import { callingAgent, declaredAgent } from "#cli/prompt/caller.ts";
 import { isCI, present } from "#core/env.ts";
 import { TELEMETRY_ID_FILE } from "#core/product.ts";
 import { ensureHome } from "#core/store/paths.ts";
+import { userAgent } from "#core/user-agent.ts";
 import { VERSION } from "#core/version.ts";
 import { GITHUB_SLUG, NAMING_FIELDS, type Queued } from "./model.ts";
 import { savedTelemetryState } from "./state.ts";
@@ -38,7 +39,7 @@ export async function sendQueued(
     if (!confirmed) for (const field of NAMING_FIELDS) delete fields[field];
     const response = await $fetch(state.url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "user-agent": userAgent() },
       body: JSON.stringify(payloadOf(fields, env, await id)),
       redirect: "error",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -124,7 +125,7 @@ function isPublicOnGitHub(slug: string, $fetch: typeof fetch): Promise<boolean> 
   if (known === undefined) {
     known = GITHUB_SLUG.test(slug)
       ? $fetch(`${GITHUB_API}/repos/${slug}`, {
-          headers: { accept: "application/vnd.github+json", "user-agent": `aireg/${VERSION}` },
+          headers: { accept: "application/vnd.github+json", "user-agent": userAgent() },
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         })
           .then(async (response) => {

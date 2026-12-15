@@ -30,6 +30,7 @@ The architecture test also holds every `adapters/<id>/` to the public contract a
 | Concern | Module |
 |---|---|
 | Every name aireg leaves on disk, in the OS or in a release | `core/product.ts` |
+| The `User-Agent` aireg sends, and hands adapters as `userAgent` | `core/user-agent.ts` |
 | Every `AIREG_*` environment setting | `core/env.ts` |
 | Exit statuses, error codes and the `AiregError` base class | `core/errors.ts` |
 | The message of anything thrown | `messageOf` in `adapter/errors.ts` |
@@ -72,7 +73,7 @@ The architecture test also holds every `adapters/<id>/` to the public contract a
 4. Placement in each target folder follows the target's definition (`src/targets/`, applied by `core/target/`), including any config file the target needs edited, such as Codex's `config.toml`.
 5. A failure is an `AiregError`; `cli/render/error.ts` prints it, or its `--json` form, and returns its exit status.
 
-Background jobs run the same engine from the daemon (`daemon/runs/runner.ts`), so a sync started by hand and one started by the scheduler behave the same: both write through the pipeline's `commit`, after the same recovery, refusals and hooks. A job whose adapter step names folders in its `watch`, or that publishes edits to the copies it installed, also falls due a few seconds after they change (`daemon/runs/watcher.ts`), admitted by the scheduler like a scheduled run; a change that lands mid-run queues one more.
+Background jobs run the same engine from the daemon (`daemon/runs/runner.ts`), so a sync started by hand and one started by the scheduler behave the same: both write through the pipeline's `commit`, after the same recovery, refusals and hooks. A job whose adapter step names folders in its `watch` also falls due a few seconds after they change (`daemon/runs/watcher.ts`), admitted by the scheduler like a scheduled run; a change that lands mid-run queues one more.
 
 ## Extending aireg
 

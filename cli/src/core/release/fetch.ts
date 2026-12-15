@@ -1,7 +1,7 @@
 import { AiregError, ErrorCode } from "#core/errors.ts";
 import { sha256Hex } from "#core/fs/hash.ts";
 import { NAME, releaseBinary } from "#core/product.ts";
-import { VERSION } from "#core/version.ts";
+import { userAgent } from "#core/user-agent.ts";
 import {
   artifactNamed,
   MAX_MANIFEST_BYTES,
@@ -80,7 +80,7 @@ export async function fetchOriginBytes(
 ): Promise<Uint8Array> {
   signal?.throwIfAborted();
   const response = await $fetch(url, {
-    headers: { Accept: "application/octet-stream", "User-Agent": `${NAME}/${VERSION}` },
+    headers: { Accept: "application/octet-stream", "User-Agent": userAgent() },
     redirect: "error",
     ...(signal === undefined ? {} : { signal }),
   });

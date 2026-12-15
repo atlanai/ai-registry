@@ -30,6 +30,7 @@ interface Deferral {
 export class JobScheduler {
   #timer: ReturnType<typeof setInterval> | undefined;
   #ticking = false;
+  #holds = 0;
   readonly #deferred = new Map<string, Deferral>();
   readonly #runs: RunStore;
   readonly #runner: SyncRunner;
@@ -72,6 +73,17 @@ export class JobScheduler {
     this.#timer = setInterval(() => void this.tick(), TICK_MS);
   }
 
+  /** Starts no scheduled run until the returned function is called; changes seen meanwhile wait. */
+  hold(): () => void {
+    this.#holds += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.#holds -= 1;
+    };
+  }
+
   stop(): void {
     if (this.#timer !== undefined) clearInterval(this.#timer);
     this.#timer = undefined;
@@ -96,7 +108,7 @@ export class JobScheduler {
         const job = config.jobs.find((entry) => entry.id === id);
         if (config.paused || job?.schedule.enabled !== true) this.#changed.delete(id);
       }
-      if (config.paused) return;
+      if (config.paused || this.#holds > 0) return;
       if (this.#scheduledRunsGoing() >= MAX_SCHEDULED_RUNS) return;
       const steady = await this.#steadyKinds();
       const now = Date.now();

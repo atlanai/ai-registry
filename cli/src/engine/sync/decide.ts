@@ -34,6 +34,8 @@ export interface SyncOutcome {
   failure?: { code: string; retryable: boolean };
   /** Why it is in this state, or the adapter's words on a refusal. */
   detail?: string;
+  /** How a send settled once the source answered; the counts follow it over the plan. */
+  settled?: ItemOutcome;
 }
 
 /** Keyed by `artifactKey`, and wins over the policy for that one artifact only. */
@@ -155,7 +157,7 @@ export function classify(input: ClassifyInput): Classified {
   return { outcomes, writes, mutates };
 }
 
-const LOCAL_WRITES: readonly SyncOperation[] = ["pull", "remove-local", "forget"];
+export const LOCAL_WRITES: readonly SyncOperation[] = ["pull", "remove-local", "forget"];
 
 function selected(scoped: Scoped, kind: ArtifactKind, name: string): boolean {
   return scoped === undefined || scoped.has(artifactKey(kind, name));
@@ -268,7 +270,7 @@ function adopt(
 
 export function summarizeExecution(outcomes: SyncOutcome[]): SyncExecution {
   const failed = outcomes.filter(({ failure }) => failure !== undefined).length;
-  const settled = outcomes.map(({ operation: item }) => outcomeOf(item));
+  const settled = outcomes.map((outcome) => outcome.settled ?? outcomeOf(outcome.operation));
   const changed = settled.filter((outcome) => outcome === "changed").length;
   const attention = settled.filter((outcome) => outcome === "attention").length;
   const skipped = settled.filter(

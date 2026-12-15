@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { isRecord } from "#adapter/fields.ts";
 import type { Credential, OAuthClient } from "#adapter/index.ts";
+import { userAgent } from "#core/user-agent.ts";
 import { ERROR_CODE, signInFailed as failed, listenForCode } from "./loopback.ts";
 
 const WAIT_MS = 5 * 60_000;
@@ -70,7 +71,7 @@ async function discover(issuer: URL, signal: AbortSignal): Promise<Server> {
   let response: Response;
   try {
     response = await fetch(`${issuer.origin}/.well-known/oauth-authorization-server${path}`, {
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", "user-agent": userAgent() },
       redirect: "error",
       signal,
     });
@@ -197,7 +198,11 @@ async function exchange(
   try {
     response = await fetch(server.token, {
       method: "POST",
-      headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+      headers: {
+        accept: "application/json",
+        "content-type": "application/x-www-form-urlencoded",
+        "user-agent": userAgent(),
+      },
       body: new URLSearchParams(form),
       redirect: "error",
       signal,
