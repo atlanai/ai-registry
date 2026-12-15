@@ -61,7 +61,7 @@ The schemas in `cli/schema/` are generated. Edit the definitions under `cli/scri
 
 `THIRD_PARTY_NOTICES.txt` is generated too. After changing production dependencies or the Bun version, run `pnpm run notices`. CI runs `pnpm run notices --check`, which fails on a stale file or a license outside the allowlist.
 
-Add a test that fails without your change and passes with it, written against the public interface.
+A bug fix comes with a regression test that fails without the fix, and new user-visible behavior comes with one test where a user sees it, usually through the built CLI. Refactors and docs changes need no new test. [What to test](cli/ARCHITECTURE.md#what-to-test) says what to cover and what to leave out.
 
 Opt in to local pre-push checks with `git config core.hooksPath .githooks`; this replaces `.git/hooks` for this clone. The hook runs the typecheck and changed-file lint, requires a clean `cli/` working tree, and accepts only the checked-out commit. Set `LINT_BASE` to override the default comparison base, `origin/main`.
 

@@ -32,7 +32,7 @@ Do not hand-edit these. Change the source, then regenerate:
 
 - Touch only the requested scope, follow existing style, and avoid speculative abstractions. Report unrelated findings separately.
 - Do not change the canonical instructions through the `CLAUDE.md` symlink.
-- Production code changes come with tests that fail without the change.
+- A bug fix comes with a regression test that fails without the fix. New or changed user-visible behavior comes with one test where a user sees it, usually through the built CLI. Refactors, docs and internal plumbing need no new test. See [what to test](cli/ARCHITECTURE.md#what-to-test).
 
 ## Commits
 
