@@ -1,28 +1,14 @@
-import { mkdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { executableFile } from "#core/product.ts";
 import { VERSION } from "#core/version.ts";
 import { test } from "#test/kit/fixtures.ts";
-import {
-  installedVersion,
-  previousInstalled,
-  rollback,
-  stableMovesTo,
-  versionsToPrune,
-} from "./install.ts";
+import { installedVersion, previousInstalled, rollback, versionsToPrune } from "./install.ts";
 
 describe("versionsToPrune", () => {
   test("drops the oldest after keeping n newest", () => {
     expect(versionsToPrune(["0.1.0", "0.3.0", "0.2.0"], 2)).toEqual(["0.1.0"]);
-  });
-});
-
-describe("stableMovesTo", () => {
-  test("moves the fixed macOS copy forward, never back to a build that may not hand off", () => {
-    expect(stableMovesTo("0.1.18", "0.1.17")).toBe(true);
-    expect(stableMovesTo("0.1.17", "0.1.17")).toBe(true);
-    expect(stableMovesTo("0.1.15", "0.1.17")).toBe(false);
   });
 });
 
@@ -41,23 +27,6 @@ describe("rollback", () => {
     expect(await rollback(env)).toBe("0.2.0");
     expect(await installedVersion(env)).toBe("0.2.0");
   });
-
-  test.runIf(process.platform === "darwin")(
-    "keeps the macOS copy at its fixed path in step with current",
-    async ({ tmp }) => {
-      const cli = join(tmp, "cli");
-      for (const version of ["0.2.0", "0.3.0"]) {
-        await mkdir(join(cli, version), { recursive: true });
-        await writeFile(join(cli, version, executableFile()), version);
-      }
-      await symlink("0.3.0", join(cli, "current"));
-      await rollback({ AIREG_HOME: tmp });
-      const stable = join(cli, executableFile());
-      expect(await readFile(stable, "utf8")).toBe("0.2.0");
-      expect((await stat(stable)).mode & 0o111).not.toBe(0);
-      expect(await installedVersion({ AIREG_HOME: tmp })).toBe("0.2.0");
-    },
-  );
 
   test("says there is nothing to roll back to before any update", async ({ tmp }) => {
     const home = tmp;

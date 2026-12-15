@@ -104,9 +104,8 @@ function real(path: string): string | undefined {
 export const NO_EXECUTABLE = "aireg cannot find its own executable, so it cannot start the daemon.";
 
 /**
- * Pruning deletes versioned directories, so name a path every update keeps: on macOS the fixed
- * copy its privacy grants stay with, else the signed binary under `current`, the shim or the
- * Windows copy.
+ * Pruning deletes versioned directories, so name a path every update keeps: the fixed macOS copy,
+ * the signed binary under `current` (trusted over a script), else the shim or the Windows copy.
  */
 function stableEntry(entry: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
   if (!isWithin(cliRoot(env), entry)) return entry;
@@ -152,8 +151,8 @@ export async function enableAutostart(
 }
 
 /**
- * Moves a definition that runs this install's shim or `current` onto the binary `serviceSpec`
- * names now, from the manager's next start. Never turns autostart on, and leaves one that is off alone.
+ * Moves a definition that runs this install's shim or `current` onto what `serviceSpec` names now,
+ * from the manager's next start. Never turns autostart on, and leaves one that is off alone.
  */
 export async function refreshAutostart(options: AutostartOptions = {}): Promise<boolean> {
   const env = options.env ?? process.env;

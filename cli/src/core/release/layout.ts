@@ -19,10 +19,7 @@ export function currentBin(env: NodeJS.ProcessEnv = process.env): string {
   return join(currentLink(env), executableFile());
 }
 
-/**
- * A copy of the current binary at a path that never changes. macOS keys privacy grants (such as
- * Documents access) to the real executable path, so the daemon runs this rather than `current`.
- */
+/** A fixed path for the macOS daemon: privacy grants are keyed to the executable's real path. */
 export function stableBin(env: NodeJS.ProcessEnv = process.env): string {
   return join(cliRoot(env), executableFile());
 }

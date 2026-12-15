@@ -26,7 +26,6 @@ export function stableHandoff(
   try {
     target = realpathSync.native(currentBin(env));
   } catch {
-    // No `current` to follow: this copy runs the daemon itself.
     return undefined;
   }
   return basename(dirname(target)) === version ? undefined : target;

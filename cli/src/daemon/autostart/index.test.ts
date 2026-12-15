@@ -59,9 +59,7 @@ unix("autostart", () => {
       });
     });
 
-    test("names the fixed macOS copy over current, so privacy grants survive updates", async ({
-      home,
-    }) => {
+    test("names the fixed macOS copy over current", async ({ home }) => {
       const install = await standalone(home.aireg);
       const stable = join(home.aireg, "cli", "aireg");
       await writeFile(stable, "binary\n");

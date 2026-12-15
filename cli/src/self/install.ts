@@ -98,22 +98,12 @@ async function goLive(version: string, bin: string, env: NodeJS.ProcessEnv): Pro
 async function activate(version: string, env: NodeJS.ProcessEnv): Promise<void> {
   await pointCurrent(version, env);
   await writeShims(version, env);
-  // Best effort: a stale copy still hands off to `current`, and none leaves the service on it.
-  if (MACOS && stableMovesTo(version)) await placeStable(version, env).catch(() => undefined);
+  // Forward only, so the copy is always a build that hands off to `current`. Best effort: a stale
+  // copy still hands off, and none leaves the service on `current`.
+  if (MACOS && gte(version, VERSION)) await placeStable(version, env).catch(() => undefined);
 }
 
-/**
- * The fixed macOS copy only moves forward, so it is always a build that hands the daemon to
- * `current`; a rollback to one from before that would leave the daemon on the fixed copy.
- */
-export function stableMovesTo(version: string, running: string = VERSION): boolean {
-  return gte(version, running);
-}
-
-/**
- * Renamed over, never written through: a running daemon keeps its old file, and the kernel's
- * signature cache never sees changed bytes at a known inode. APFS clones it for free.
- */
+/** Renamed over, never written through, so the kernel's signature cache never goes stale. */
 async function placeStable(version: string, env: NodeJS.ProcessEnv): Promise<void> {
   const stable = stableBin(env);
   const staged = `${stable}.${process.pid}.tmp`;
