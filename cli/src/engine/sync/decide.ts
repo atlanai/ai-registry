@@ -157,7 +157,7 @@ export function classify(input: ClassifyInput): Classified {
   return { outcomes, writes, mutates };
 }
 
-const LOCAL_WRITES: readonly SyncOperation[] = ["pull", "remove-local", "forget"];
+export const LOCAL_WRITES: readonly SyncOperation[] = ["pull", "remove-local", "forget"];
 
 function selected(scoped: Scoped, kind: ArtifactKind, name: string): boolean {
   return scoped === undefined || scoped.has(artifactKey(kind, name));
