@@ -166,7 +166,8 @@ export function isFailing(recent: readonly RunRecord[]): boolean {
   return failureStreak(recent) > 0;
 }
 
-function failureStreak(recent: readonly RunRecord[]): number {
+/** Failed runs in a row, newest first; interrupted ones are skipped, not counted. */
+export function failureStreak(recent: readonly RunRecord[]): number {
   let streak = 0;
   for (const run of recent) {
     if (run.finishedAtMs === undefined) continue;

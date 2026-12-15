@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
+import { RunEventType } from "#core/run/model.ts";
+import { runDatabasePath, SqliteRunStore } from "#daemon/runs/store.ts";
 import { gitRegistry, registry } from "#test/kit/builders/registry.ts";
 import { type Aireg, test as base } from "#test/kit/fixtures.ts";
 
@@ -185,4 +188,97 @@ describe("a job that also declares artifacts with -s", () => {
     const listed = await aireg(["list"], { cwd: project });
     expect(listed.code, listed.stderr).toBe(0);
   });
+});
+
+describe("doctor on background jobs", () => {
+  interface Doctor {
+    checks: { name: string; ok: boolean; detail: string; fix?: string }[];
+    jobs: { id: string; problem?: string; failing: number; fix?: string }[];
+  }
+
+  /** A job whose daemon is stopped, with `runs` finished after any it ran itself, newest last. */
+  async function jobWithRuns(
+    aireg: Aireg,
+    repo: string,
+    runs: readonly { errorCode?: string; changed: number }[],
+  ): Promise<{ jobId: string; newest: string }> {
+    await aireg(["init", "--for", "claude-code"]);
+    expect((await aireg(["registry", "add", `file://${repo}`, "--as", "kit"])).code).toBe(0);
+    expect((await aireg(["job", "add", "--registry", "kit"])).code).toBe(0);
+    const listed = (await aireg(["job", "list", "--json"])).json<{ jobs: { id: string }[] }>();
+    const jobId = listed.data?.jobs[0]?.id as string;
+    expect((await aireg(["daemon", "stop"])).code).toBe(0);
+
+    const store = await SqliteRunStore.open(runDatabasePath());
+    let newest = "";
+    try {
+      const start = Date.now();
+      runs.forEach(({ errorCode, changed }, index) => {
+        const at = start + index * 10;
+        newest = `run_${randomUUID()}`;
+        store.create({
+          id: newest,
+          jobId,
+          accountId: "kit",
+          configRevision: 1,
+          mode: "sync",
+          trigger: "schedule",
+          requestedAtMs: at,
+          deadlineAtMs: at + 1_000,
+        });
+        store.start(newest, "pull", at);
+        for (let item = 0; item < changed; item += 1) {
+          store.progress(newest, "pull", {
+            occurredAtMs: at,
+            eventType: RunEventType.ItemSettled,
+            artifact: `acme/skill-${item}`,
+            outcome: "changed",
+          });
+        }
+        store.finish(newest, {
+          state: errorCode === undefined ? "succeeded" : "failed",
+          finishedAtMs: at + 5,
+          ...(errorCode === undefined ? {} : { errorCode }),
+        });
+      });
+    } finally {
+      store.close();
+    }
+    return { jobId, newest };
+  }
+
+  const check = (doctor: Doctor, name: string) => doctor.checks.find((c) => c.name === name);
+
+  test("names a stopped daemon and a failing job, with what to run", async ({ aireg, repo }) => {
+    const failed = { errorCode: "adapter_unavailable", changed: 0 };
+    const { jobId, newest } = await jobWithRuns(aireg, repo, [failed, failed, failed]);
+
+    const ran = await aireg(["doctor", "--json"]);
+    expect(ran.code, ran.stderr).toBe(0);
+    const doctor = ran.json<Doctor>().data as Doctor;
+    expect(check(doctor, "daemon")).toMatchObject({ ok: false, fix: "aireg daemon start" });
+    expect(check(doctor, "jobs")).toMatchObject({
+      ok: false,
+      fix: `aireg job runs ${newest} && aireg logs --daemon --grep ${newest}`,
+    });
+    expect(doctor.jobs).toContainEqual(
+      expect.objectContaining({ id: jobId, problem: "failing", failing: 3 }),
+    );
+  }, 120_000);
+
+  test("flags a job that changes something on every run", async ({ aireg, repo }) => {
+    const changing = { changed: 2 };
+    const { jobId, newest } = await jobWithRuns(aireg, repo, [
+      changing,
+      changing,
+      changing,
+      changing,
+    ]);
+
+    const doctor = (await aireg(["doctor", "--json"])).json<Doctor>().data as Doctor;
+    expect(check(doctor, "jobs")).toMatchObject({ ok: true, fix: `aireg job runs ${newest}` });
+    expect(doctor.jobs).toContainEqual(
+      expect.objectContaining({ id: jobId, problem: "unsettled" }),
+    );
+  }, 120_000);
 });

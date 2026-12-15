@@ -1,10 +1,12 @@
 import type { Stats } from "node:fs";
 import { lstat, mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { advertisedCapabilities } from "#adapter/contract.ts";
 import { gte } from "#adapter/semver.ts";
 import { plural, sanitizeText } from "#adapter/text.ts";
+import { daemonCheck } from "#cli/commands/doctor/daemon.ts";
+import { jobsCheck, readJobHealth } from "#cli/commands/doctor/jobs.ts";
 import type { Check, DoctorResult } from "#cli/commands/doctor/result.ts";
 import { DOCTOR_COMMAND } from "#cli/commands/doctor/spec.ts";
 import {
@@ -16,10 +18,13 @@ import { noArguments, parse } from "#cli/options/parse.ts";
 import { underHome } from "#cli/render/home.ts";
 import { savedTelemetryState, type TelemetryState } from "#cli/telemetry/state.ts";
 import { loadAdapters } from "#core/adapter/load.ts";
+import type { RegistryConfig } from "#core/config/model.ts";
+import { readConfig } from "#core/config/repository.ts";
 import { fileExposure } from "#core/credentials/store.ts";
 import { ExitCode } from "#core/errors.ts";
 import { WRITABLE_BY_OTHERS } from "#core/fs/mode.ts";
 import { isMissing } from "#core/fs/path.ts";
+import { logPath } from "#core/log/sink.ts";
 import { NAME } from "#core/product.ts";
 import { type ReleaseStamp, releaseStamp } from "#core/release/stamp.ts";
 import { cacheDir, credentialsPath, toolHome, userScopeDir } from "#core/store/paths.ts";
@@ -46,19 +51,22 @@ export const { run } = defineCommand({
   },
   async run(_options, context): Promise<Found> {
     const found = await loadAdapters();
-    const checks = await checksFor(context.cwd, found);
+    const config = await readConfig();
+    const jobs = await readJobHealth(config);
+    const checks = [...(await checksFor(context.cwd, found)), ...(await background(config, jobs))];
     const adapters = found.loaded.map((adapter) => ({
       id: adapter.id,
       displayName: adapter.displayName,
       capabilities: advertisedCapabilities(adapter.capabilities),
     }));
     if (fatal(checks)) context.exit = ExitCode.Error;
-    return { checks, adapters };
+    return { checks, adapters, jobs };
   },
-  data: ({ checks, adapters }): DoctorResult => ({
+  data: ({ checks, adapters, jobs }): DoctorResult => ({
     problems: checks.filter((check) => !check.ok).length,
     checks,
     adapters,
+    jobs,
   }),
   // Only what stops aireg running fails the envelope; `problems` counts every failed check.
   ok: ({ checks }) => !fatal(checks),
@@ -107,6 +115,15 @@ async function checksFor(
       detail: telemetryDetail(await savedTelemetryState()),
     },
     updates(releaseStamp(), cached),
+  ];
+}
+
+/** What keeps registries current after the command that set them up has exited. */
+async function background(config: RegistryConfig, jobs: DoctorResult["jobs"]): Promise<Check[]> {
+  return [
+    await daemonCheck(config),
+    jobsCheck(jobs, config.paused),
+    { name: "logs", ok: true, info: true, detail: underHome(dirname(logPath(toolHome()))) },
   ];
 }
 
