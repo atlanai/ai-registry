@@ -475,5 +475,31 @@ describe("JobScheduler", () => {
       // Two idle runs that started themselves, then the next waits.
       expect(start.mock.calls).toEqual(Array(3).fill(["watch_a", "sync", "watch"]));
     });
+
+    test("spaces out a job whose runs rewrite the same items and start it again", async ({
+      home,
+    }) => {
+      await writeConfig(config([job("watch_a", home.aireg)]), 0);
+      const start = numbered();
+      // Not yet due on its 300 s schedule, so every start here is a watched one.
+      const earlier = ran("watch_a", "succeeded", Date.now() - 200_000, { id: "run_0" });
+      const recent = { watch_a: [earlier] };
+      const scheduler = schedulerOver(storeReturning(recent), start);
+      const change = async () => {
+        await scheduler.tick();
+        scheduler.watched("watch_a");
+        await scheduler.tick();
+      };
+
+      await change();
+      // Every run reports the same items changed, and its writes wake the watch at once.
+      for (const id of ["run_1", "run_2", "run_3"]) {
+        const rewrote = { ...idleRun(id, Date.now()), counts: { ...EMPTY_RUN_COUNTS, changed: 2 } };
+        recent.watch_a = [rewrote, ...recent.watch_a];
+        await change();
+      }
+
+      expect(start.mock.calls).toEqual(Array(3).fill(["watch_a", "sync", "watch"]));
+    });
   });
 });
