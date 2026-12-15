@@ -161,17 +161,68 @@
               },
               "last": {
                 "additionalProperties": false,
-                "description": "The newest finished run.",
                 "type": "object",
                 "required": [
                   "id",
-                  "state",
+                  "accountId",
+                  "configRevision",
+                  "mode",
                   "trigger",
-                  "counts"
+                  "state",
+                  "requestedAtMs",
+                  "deadlineAtMs",
+                  "counts",
+                  "retryable"
                 ],
                 "properties": {
                   "id": {
                     "type": "string"
+                  },
+                  "jobId": {
+                    "description": "Absent for a run no job started.",
+                    "type": "string"
+                  },
+                  "accountId": {
+                    "type": "string"
+                  },
+                  "configRevision": {
+                    "type": "number"
+                  },
+                  "mode": {
+                    "anyOf": [
+                      {
+                        "const": "sync",
+                        "type": "string"
+                      },
+                      {
+                        "const": "pull",
+                        "type": "string"
+                      },
+                      {
+                        "const": "publish",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "trigger": {
+                    "anyOf": [
+                      {
+                        "const": "manual",
+                        "type": "string"
+                      },
+                      {
+                        "const": "schedule",
+                        "type": "string"
+                      },
+                      {
+                        "const": "startup",
+                        "type": "string"
+                      },
+                      {
+                        "const": "watch",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "state": {
                     "anyOf": [
@@ -213,25 +264,20 @@
                       }
                     ]
                   },
-                  "trigger": {
-                    "anyOf": [
-                      {
-                        "const": "manual",
-                        "type": "string"
-                      },
-                      {
-                        "const": "schedule",
-                        "type": "string"
-                      },
-                      {
-                        "const": "startup",
-                        "type": "string"
-                      },
-                      {
-                        "const": "watch",
-                        "type": "string"
-                      }
-                    ]
+                  "step": {
+                    "type": "string"
+                  },
+                  "requestedAtMs": {
+                    "description": "Milliseconds since the Unix epoch.",
+                    "type": "number"
+                  },
+                  "startedAtMs": {
+                    "description": "Milliseconds since the Unix epoch.",
+                    "type": "number"
+                  },
+                  "deadlineAtMs": {
+                    "description": "Milliseconds since the Unix epoch.",
+                    "type": "number"
                   },
                   "finishedAtMs": {
                     "description": "Milliseconds since the Unix epoch.",
@@ -268,11 +314,14 @@
                   "errorCode": {
                     "type": "string"
                   },
-                  "reason": {
-                    "description": "Why it failed, from the daemon's log.",
-                    "type": "string"
+                  "retryable": {
+                    "type": "boolean"
                   }
                 }
+              },
+              "reason": {
+                "description": "Why `last` failed, from the daemon's log.",
+                "type": "string"
               },
               "problem": {
                 "anyOf": [
@@ -281,17 +330,21 @@
                     "type": "string"
                   },
                   {
+                    "const": "cycling",
+                    "type": "string"
+                  },
+                  {
                     "const": "busy",
                     "type": "string"
                   },
                   {
-                    "const": "unsettled",
+                    "const": "attention",
                     "type": "string"
                   }
                 ]
               },
               "fix": {
-                "description": "Commands that show why, joined with ` && `.",
+                "description": "Commands that fix it or show why, joined with ` && `.",
                 "type": "string"
               }
             }

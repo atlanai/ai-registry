@@ -1,23 +1,9 @@
 import { Type } from "@sinclair/typebox";
 import { type DoctorResult, JOB_PROBLEMS } from "#cli/commands/doctor/result.ts";
-import { RUN_STATES, RUN_TRIGGERS } from "#core/run/model.ts";
-import { RunCounts } from "./job.ts";
+import { RunRecord } from "./job.ts";
 import { matching, oneOf, outputDocument } from "./match.ts";
 
 const Flag = Type.Optional(Type.Boolean());
-
-const LastRun = Type.Object(
-  {
-    id: Type.String(),
-    state: oneOf(RUN_STATES),
-    trigger: oneOf(RUN_TRIGGERS),
-    finishedAtMs: Type.Optional(Type.Number({ description: "Milliseconds since the Unix epoch." })),
-    counts: RunCounts,
-    errorCode: Type.Optional(Type.String()),
-    reason: Type.Optional(Type.String({ description: "Why it failed, from the daemon's log." })),
-  },
-  { additionalProperties: false, description: "The newest finished run." },
-);
 
 const JobHealth = Type.Object(
   {
@@ -34,9 +20,14 @@ const JobHealth = Type.Object(
       { additionalProperties: false, description: "Runs requested in the last hour." },
     ),
     failing: Type.Number({ description: "Failed runs in a row, newest first." }),
-    last: Type.Optional(LastRun),
+    last: Type.Optional(RunRecord),
+    reason: Type.Optional(
+      Type.String({ description: "Why `last` failed, from the daemon's log." }),
+    ),
     problem: Type.Optional(oneOf(JOB_PROBLEMS)),
-    fix: Type.Optional(Type.String({ description: "Commands that show why, joined with ` && `." })),
+    fix: Type.Optional(
+      Type.String({ description: "Commands that fix it or show why, joined with ` && `." }),
+    ),
   },
   { additionalProperties: false },
 );

@@ -196,11 +196,18 @@ describe("doctor on background jobs", () => {
     jobs: { id: string; problem?: string; failing: number; fix?: string }[];
   }
 
+  interface PastRun {
+    state?: "succeeded" | "attention" | "failed";
+    errorCode?: string;
+    changed?: number;
+    lockDigest?: string;
+  }
+
   /** A job whose daemon is stopped, with `runs` finished after any it ran itself, newest last. */
   async function jobWithRuns(
     aireg: Aireg,
     repo: string,
-    runs: readonly { errorCode?: string; changed: number }[],
+    runs: readonly PastRun[],
   ): Promise<{ jobId: string; newest: string }> {
     await aireg(["init", "--for", "claude-code"]);
     expect((await aireg(["registry", "add", `file://${repo}`, "--as", "kit"])).code).toBe(0);
@@ -213,7 +220,7 @@ describe("doctor on background jobs", () => {
     let newest = "";
     try {
       const start = Date.now();
-      runs.forEach(({ errorCode, changed }, index) => {
+      runs.forEach((past, index) => {
         const at = start + index * 10;
         newest = `run_${randomUUID()}`;
         store.create({
@@ -227,7 +234,7 @@ describe("doctor on background jobs", () => {
           deadlineAtMs: at + 1_000,
         });
         store.start(newest, "pull", at);
-        for (let item = 0; item < changed; item += 1) {
+        for (let item = 0; item < (past.changed ?? 0); item += 1) {
           store.progress(newest, "pull", {
             occurredAtMs: at,
             eventType: RunEventType.ItemSettled,
@@ -235,10 +242,12 @@ describe("doctor on background jobs", () => {
             outcome: "changed",
           });
         }
+        const { errorCode, lockDigest } = past;
         store.finish(newest, {
-          state: errorCode === undefined ? "succeeded" : "failed",
+          state: past.state ?? (errorCode === undefined ? "succeeded" : "failed"),
           finishedAtMs: at + 5,
           ...(errorCode === undefined ? {} : { errorCode }),
+          ...(lockDigest === undefined ? {} : { lockDigest }),
         });
       });
     } finally {
@@ -247,38 +256,56 @@ describe("doctor on background jobs", () => {
     return { jobId, newest };
   }
 
-  const check = (doctor: Doctor, name: string) => doctor.checks.find((c) => c.name === name);
-
-  test("names a stopped daemon and a failing job, with what to run", async ({ aireg, repo }) => {
-    const failed = { errorCode: "adapter_unavailable", changed: 0 };
-    const { jobId, newest } = await jobWithRuns(aireg, repo, [failed, failed, failed]);
-
+  async function doctor(aireg: Aireg): Promise<Doctor> {
     const ran = await aireg(["doctor", "--json"]);
     expect(ran.code, ran.stderr).toBe(0);
-    const doctor = ran.json<Doctor>().data as Doctor;
-    expect(check(doctor, "daemon")).toMatchObject({ ok: false, fix: "aireg daemon start" });
-    expect(check(doctor, "jobs")).toMatchObject({
+    return ran.json<Doctor>().data as Doctor;
+  }
+
+  const check = (found: Doctor, name: string) => found.checks.find((c) => c.name === name);
+
+  test("names a stopped daemon and a failing job, with what to run", async ({ aireg, repo }) => {
+    const failed = { errorCode: "adapter_unavailable" };
+    const { jobId, newest } = await jobWithRuns(aireg, repo, [failed, failed, failed]);
+
+    const found = await doctor(aireg);
+    expect(check(found, "daemon")).toMatchObject({ ok: false, fix: "aireg daemon start" });
+    expect(check(found, "jobs")).toMatchObject({
       ok: false,
       fix: `aireg job runs ${newest} && aireg logs --daemon --grep ${newest}`,
     });
-    expect(doctor.jobs).toContainEqual(
+    expect(found.jobs).toContainEqual(
       expect.objectContaining({ id: jobId, problem: "failing", failing: 3 }),
     );
   }, 120_000);
 
-  test("flags a job that changes something on every run", async ({ aireg, repo }) => {
-    const changing = { changed: 2 };
+  test("says to sign in again when the registry refused the job", async ({ aireg, repo }) => {
+    const { jobId } = await jobWithRuns(aireg, repo, [{ errorCode: "adapter_unauthorized" }]);
+
+    const found = await doctor(aireg);
+    expect(check(found, "jobs")).toMatchObject({
+      ok: false,
+      fix: `aireg auth login kit && aireg job start ${jobId}`,
+    });
+  }, 120_000);
+
+  test("flags a job whose runs keep putting its lock back", async ({ aireg, repo }) => {
     const { jobId, newest } = await jobWithRuns(aireg, repo, [
-      changing,
-      changing,
-      changing,
-      changing,
+      { changed: 1, lockDigest: "a" },
+      { changed: 1, lockDigest: "b" },
+      { changed: 1, lockDigest: "a" },
     ]);
 
-    const doctor = (await aireg(["doctor", "--json"])).json<Doctor>().data as Doctor;
-    expect(check(doctor, "jobs")).toMatchObject({ ok: true, fix: `aireg job runs ${newest}` });
-    expect(doctor.jobs).toContainEqual(
-      expect.objectContaining({ id: jobId, problem: "unsettled" }),
-    );
+    const found = await doctor(aireg);
+    expect(check(found, "jobs")).toMatchObject({ ok: false, fix: `aireg job runs ${newest}` });
+    expect(found.jobs).toContainEqual(expect.objectContaining({ id: jobId, problem: "cycling" }));
+  }, 120_000);
+
+  test("suggests a look at a run that ended needing attention", async ({ aireg, repo }) => {
+    const { jobId, newest } = await jobWithRuns(aireg, repo, [{ state: "attention" }]);
+
+    const found = await doctor(aireg);
+    expect(check(found, "jobs")).toMatchObject({ ok: true, fix: `aireg job runs ${newest}` });
+    expect(found.jobs).toContainEqual(expect.objectContaining({ id: jobId, problem: "attention" }));
   }, 120_000);
 });

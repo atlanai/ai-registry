@@ -1,5 +1,5 @@
 import type { Capabilities } from "#adapter/contract.ts";
-import type { RunCounts, RunState, RunTrigger } from "#core/run/model.ts";
+import type { RunRecord } from "#core/run/model.ts";
 
 export interface DoctorResult {
   /** How many checks are not ok. */
@@ -27,8 +27,11 @@ interface LoadedAdapter {
   capabilities: Capabilities;
 }
 
-/** `failing` runs back off; `busy` keeps being woken; `unsettled` changes something every run. */
-export const JOB_PROBLEMS = ["failing", "busy", "unsettled"] as const;
+/**
+ * `failing` runs back off; `cycling` keeps putting its lock back; `busy` is woken by edits it did
+ * not make; `attention` ended on items a person must look at.
+ */
+export const JOB_PROBLEMS = ["failing", "cycling", "busy", "attention"] as const;
 export type JobProblem = (typeof JOB_PROBLEMS)[number];
 
 export interface JobHealth {
@@ -39,20 +42,11 @@ export interface JobHealth {
   lastHour: { runs: number; watch: number; changed: number; failed: number };
   /** Failed runs in a row, newest first; the daemon waits longer between them. */
   failing: number;
-  last?: LastRun;
-  problem?: JobProblem;
-  /** Commands that show why, joined with ` && `. */
-  fix?: string;
-}
-
-/** The newest finished run. */
-export interface LastRun {
-  id: string;
-  state: RunState;
-  trigger: RunTrigger;
-  finishedAtMs?: number;
-  counts: RunCounts;
-  errorCode?: string;
-  /** Why it failed, from the daemon's log. */
+  /** The newest finished run, as `aireg job runs` shows it. */
+  last?: RunRecord;
+  /** Why the newest finished run failed, from the daemon's log. */
   reason?: string;
+  problem?: JobProblem;
+  /** Commands that fix it or show why, joined with ` && `. */
+  fix?: string;
 }

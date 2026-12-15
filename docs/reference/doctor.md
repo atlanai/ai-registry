@@ -29,7 +29,7 @@ Node.js requires 22.23.4+ on major 22, 24.22.1+ on major 24, or 26.12.1 and late
 | `telemetry` | Whether aireg sends usage events. An installed aireg checks its release server for updates at most every 15 minutes and installs them, unless `CI` is set or `AIREG_DISABLE_UPDATE_CHECK=1`; a build from source never does. See [Network and privacy](environment.md#network-and-privacy). |
 | `updates` | The release channel this aireg updates from and whether a newer one is available, or that it is a build that doesn't update itself. |
 | `daemon` | Whether the daemon is running and its version. A problem when it is down while jobs are scheduled, or when it runs an older version than this aireg, since it then lacks that version's fixes. Doctor never starts it. |
-| `jobs` | Each background job's recent runs, read from the run history, so it works with the daemon down. A job that failed its last runs is a problem; one started more than 12 times in the last hour by edits (`busy`), or that changed something on each of its last 4 runs within the hour (`unsettled`), is a suggestion, since a job that has caught up changes nothing on most runs. Each names the run to look at. |
+| `jobs` | Each background job's recent runs, read from the run history, so it works with the daemon down. A job is a problem when its last runs failed (`failing`), or when its runs keep putting back what an earlier run installed (`cycling`), which the daemon slows but can't settle. One started more than 12 times in the last hour by edits it did not make (`busy`), or whose last run left items needing your attention (`attention`), is a suggestion. Each names what to run next. |
 | `logs` | The folder holding the CLI and daemon logs. See [`aireg logs`](logs.md). |
 
 It ends with `This machine is ready.`, or the number of problems to fix, and how many suggestions it made.
@@ -46,7 +46,7 @@ It ends with `This machine is ready.`, or the number of problems to fix, and how
 
 Each check has its `name`, `ok` and `detail`, and `fix` when a command deals with it. A check's `name` is stable, so a script or a coding agent can match on it; `detail` is for reading. `info` marks one that is only information. `problems` counts the checks that are a problem, and the top-level `ok` is `false` only when aireg can't run here, as the exit status says.
 
-`jobs` lists every background job with what its runs did in the last hour (`runs`, `watch` for those an edit started, `changed`, `failed`), `failing` for how many runs in a row failed, and `last`, the newest finished run with its `errorCode` and the `reason` the daemon logged. A job with a `problem` (`failing`, `busy` or `unsettled`) has a `fix`: the commands that show which items each run touched and what the daemon logged for it. Nothing here includes credentials or file contents.
+`jobs` lists every background job with what its runs did in the last hour (`runs`, `watch` for those an edit started, `changed`, `failed`), `failing` for how many runs in a row failed, `last`, the newest run that was not canceled or cut off, as [`aireg job runs`](job.md#aireg-job-runs) shows it, and `reason`, why it failed as the daemon logged it. A job with a `problem` (`failing`, `cycling`, `busy` or `attention`) has a `fix`: `aireg auth login` and `aireg job start` when the registry refused the sign-in, otherwise the commands that show which items each run touched and what the daemon logged for it. Nothing here includes credentials or file contents.
 
 ## Exit status
 
