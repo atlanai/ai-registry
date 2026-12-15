@@ -63,8 +63,8 @@ function planWith(
   { manifest, lock, acquired, survey, options }: Inputs,
   renames: ReadonlyMap<string, string>,
 ): { plan: Plan; selected: Selected[] } {
-  const { cliVersion } = options;
-  const top = select({ manifest, lock, acquired, cliVersion, renames }).selected;
+  const { cliVersion, yours, adopt } = options;
+  const top = select({ manifest, lock, acquired, cliVersion, renames, yours, adopt }).selected;
   const needs = closure(top, acquired);
   const selection = select({
     manifest: { ...manifest, artifacts: [...manifest.artifacts, ...needs.refs] },
@@ -72,6 +72,8 @@ function planWith(
     acquired,
     cliVersion,
     renames,
+    yours,
+    adopt,
   });
   const { selected, incompatible, clashes, untrusted } = selection;
   const warnings: Warning[] = [

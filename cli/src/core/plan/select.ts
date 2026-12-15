@@ -14,6 +14,8 @@ import type { Lock } from "#core/lock.ts";
 import type { Manifest } from "#core/manifest/model.ts";
 import type { Ref } from "#core/ref.ts";
 import { formatRef, isWholeNamespace, isWholeRegistry, refName, relativeTo } from "#core/ref.ts";
+import type { Candidate } from "#core/sync/adopt.ts";
+import { yielding } from "#core/sync/yours.ts";
 import type { Carried } from "./carries.ts";
 import type {
   Acquired,
@@ -92,6 +94,10 @@ export interface SelectOptions {
   cliVersion?: string | undefined;
   /** By registry address, the name an artifact takes because another holds its own. */
   renames?: ReadonlyMap<string, string>;
+  /** Folders of yours in the run's targets, which an artifact a ref does not name gives way to. */
+  yours?: readonly Pick<Candidate, "kind" | "name">[] | undefined;
+  /** Installed names whose copy on disk this run takes over, so none gives way. */
+  adopt?: ReadonlySet<string> | undefined;
 }
 
 export interface Selection {
@@ -116,10 +122,13 @@ export function select({
   acquired,
   cliVersion,
   renames = new Map(),
+  yours = [],
+  adopt = new Set(),
 }: SelectOptions): Selection {
   const byAlias = new Map(acquired.map((entry) => [entry.alias, entry]));
   const chosen = new Map<string, Selected>();
   const byAddress = new Map<string, Selected>();
+  const yields = yielding(yours, lock);
   const view: Choosing = {
     locked: lockedNames(lock),
     chosen,
@@ -127,6 +136,7 @@ export function select({
     cliVersion,
     renames,
     trusted: trustedIn(manifest),
+    yields: (kind, name) => !adopt.has(name) && yields(kind, name),
   };
   const found: Omit<Selection, "selected"> = {
     warnings: [],
@@ -244,6 +254,7 @@ interface Choosing {
   renames: ReadonlyMap<string, string>;
   /** Plugins a manifest entry trusts, by registry and name. */
   trusted: ReadonlySet<string>;
+  yields: (kind: Entry["kind"], name: string) => boolean;
 }
 
 type Choice =
@@ -291,6 +302,11 @@ function choose(ref: Ref, source: Acquired, entry: Entry, pass: Choosing): Choic
     renames.get(addressOf(entry, ref.registry)) ??
     lockedName ??
     installedName(entry, ref, source);
+  // As sync does; one a ref names is still installed, and the link guard keeps your folder.
+  if (ref.name === undefined && pass.yields(entry.kind, name)) {
+    const message = `Did not install ${quoted(name)}: a folder of yours with this name is in use.`;
+    return { kind: "left", warning: { name, message } };
+  }
   const existing = chosen.get(name);
   if (existing !== undefined) {
     const kept = addressOf({ ...existing, name: existing.upstreamName }, existing.source);

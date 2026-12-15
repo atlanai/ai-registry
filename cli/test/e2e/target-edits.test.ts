@@ -103,3 +103,36 @@ describe("a folder of yours where a link would go", () => {
     expect((await run(["status"])).code).toBe(0);
   });
 });
+
+describe("a folder of yours named like an artifact a whole namespace brings", () => {
+  const yours = () => join(root, "yours");
+  const run = (args: string[]) => aireg(args, { cwd: yours() });
+  const own = () => join(yours(), ".claude", "skills", "lint");
+
+  beforeAll(async () => {
+    await mkdir(own(), { recursive: true });
+    await writeFile(join(own(), "SKILL.md"), "mine\n");
+    await git.init(yours());
+    expect((await run(["init", "-y", "--for", "claude-code"])).code).toBe(0);
+    expect((await run(["registry", "add", market, "--as", "acme"])).code).toBe(0);
+  });
+
+  test("wins, as sync lets it, so install and update leave the name out until it moves", async () => {
+    const added = await run(["add", "acme/platform", "-y"]);
+    expect(added.code, added.stderr).toBe(0);
+    expect(added.stderr).toMatch(/Did not install "platform\/lint": a folder of yours with this/);
+    for (const again of [
+      ["install", "--json"],
+      ["update", "-y", "--json"],
+    ]) {
+      const ran = await run(again);
+      expect(ran.code, ran.stderr).toBe(0);
+      expect(JSON.parse(ran.stdout).data).toMatchObject({ changed: 0, installed: [], kept: [] });
+    }
+    expect(await readFile(join(own(), "SKILL.md"), "utf8")).toBe("mine\n");
+
+    await rm(own(), { recursive: true });
+    const moved = JSON.parse((await run(["install", "--json"])).stdout).data;
+    expect(moved.installed).toEqual(["platform/lint"]);
+  });
+});
