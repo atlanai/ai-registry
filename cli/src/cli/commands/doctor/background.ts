@@ -10,7 +10,7 @@ import { toolHome } from "#core/store/paths.ts";
 export interface Background {
   checks: Check[];
   jobs: JobHealth[];
-  /** False while the daemon runs a version `aireg daemon start` would leave alone. */
+  /** False while the daemon is one `aireg daemon start` cannot settle. */
   settleable: boolean;
 }
 
@@ -27,7 +27,7 @@ export async function background(): Promise<Background> {
   return { checks, jobs: read.jobs, settleable: settleable(daemon) };
 }
 
-/** Clear, or cleared by `aireg daemon start`, which leaves a busy, foreign or newer daemon alone. */
+/** Clear, or cleared by `aireg daemon start`: it leaves a newer daemon alone and would kill a busy one. */
 export function settleable(daemon: Check): boolean {
   return daemon.ok || daemon.fix === DAEMON_START;
 }
@@ -35,7 +35,8 @@ export function settleable(daemon: Check): boolean {
 // Every other aireg command can start the daemon or replace it; `self update` only with the
 // latest release, which is what a newer daemon needs.
 const SELF_UPDATE = "aireg self update";
-const NAMES_AIREG = /\baireg(\.exe|@\S*)?\s/;
+// Quoted or bare, with an extension or `@version`, but not a folder such as `~/.aireg`.
+const NAMES_AIREG = /(?<![\w.-])aireg(\.(exe|cmd))?(@\S*)?(?![\w.-])/;
 
 /**
  * Until `aireg daemon start` can settle the daemon, offer no fix that would replace it. Doctor's

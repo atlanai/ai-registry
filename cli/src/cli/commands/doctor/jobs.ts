@@ -190,8 +190,9 @@ export function jobsCheck({ jobs, unreadable }: JobsRead, paused: boolean): Chec
   }
   const flagged = jobs.filter((job) => job.problem !== undefined);
   const off = jobs.filter((job) => !job.enabled);
-  // Switched off on purpose, often, so a suggestion: a job that never runs keeps nothing current.
-  const enable = off.map((job) => `aireg job enable ${shellWord(job.id)}`);
+  // Switched off on purpose, often: suggested alone, never inside the fix for a job in trouble.
+  const enable =
+    flagged.length > 0 ? [] : off.map((job) => `aireg job enable ${shellWord(job.id)}`);
   const fix = unique([...flagged.map((job) => job.fix ?? ""), ...enable]);
   if (flagged.length === 0) {
     const newest = Math.min(

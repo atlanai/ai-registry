@@ -39,10 +39,14 @@ test("offers no command that would replace a newer daemon, whichever check carri
     },
     { name: "beta", ok: false, detail: "old", fix: "aireg self update --rollback" },
     { name: "gamma", ok: false, detail: "next", fix: "npx aireg@next job start job_a" },
+    { name: "delta", ok: false, detail: "quoted", fix: `"aireg" job start job_a` },
+    { name: "eps", ok: false, detail: "windows", fix: "aireg.cmd job start job_a" },
   ]);
   expect(checks.map((check) => check.fix)).toEqual([
     undefined,
     "chmod 700 ~/.aireg",
+    undefined,
+    undefined,
     undefined,
     undefined,
     undefined,
