@@ -27,4 +27,17 @@ describe("unpack", () => {
     const big = tarGz([{ path: "a", body: "x".repeat(2048) }]);
     expect(() => unpack("fill", big, { bytes: 1024, files: 10 })).toThrow(/unpacks to more than/);
   });
+
+  test("refuses a zip whose entry points past its end or does not inflate", () => {
+    const pastEnd = Buffer.from(zip({ a: "x" }));
+    const entry = pastEnd.readUInt32LE(pastEnd.length - 6);
+    const notDeflate = Buffer.from(pastEnd);
+    pastEnd.writeUInt32LE(0xffff, entry + 42);
+    notDeflate.writeUInt16LE(8, entry + 10);
+    for (const archive of [pastEnd, notDeflate]) {
+      expect(() => unpack("fill", archive)).toThrow(
+        expect.objectContaining({ failure: "invalid", message: expect.stringMatching(/^fill's/) }),
+      );
+    }
+  });
 });
