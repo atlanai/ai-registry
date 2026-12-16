@@ -135,9 +135,10 @@ folder, read only through `aireg logs`. A check can be `ok` and still carry a `f
 Most aireg commands that reach the daemon start it, or replace one on another version, newer
 ones included. So until the `daemon` check is `ok`, has no `fix` and doesn't say the daemon is
 stopping, offer or run nothing but `aireg doctor`, `aireg job list`, `aireg logs`,
-`aireg daemon status`, `aireg sync --dry-run`, `aireg self update` and the `daemon` check's own
-`fix`, whatever another step, table row or `fix` suggests. Settle the check first, offering
-each fix once; if the check then says the same, treat it as the last case below:
+`aireg daemon status`, `aireg sync --dry-run`, the `daemon` check's own `fix` and the
+`aireg self update` the step above offers, whatever another step, table row or `fix` suggests.
+Settle the check first, offering each fix once; if the check then says the same, treat it as
+the last case below:
 
 - Its `fix` is `aireg daemon start` (the daemon is down or older): offer it, then check again.
   Once the daemon was started, offer the `autostart` check's `fix` too, so it starts at login.
