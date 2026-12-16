@@ -7,26 +7,44 @@ import { readConfig } from "#core/config/repository.ts";
 import { logPath } from "#core/log/sink.ts";
 import { toolHome } from "#core/store/paths.ts";
 
-/** The daemon, the jobs it runs and where it logs. */
-export async function background(): Promise<{ checks: Check[]; jobs: JobHealth[] }> {
-  const config = await readConfig();
-  const daemon = await daemonCheck(config);
-  const read = await readJobHealth(config);
-  // Every job command replaces a daemon on another version; until `aireg daemon start` can
-  // settle it, offer only what reads the logs.
-  const settled = daemon.ok || daemon.fix === DAEMON_START;
-  const jobs = settled ? read.jobs : read.jobs.map((job) => withFix(job, logsOnly(job.fix)));
-  const status = jobsCheck(read, config.paused);
-  const checks: Check[] = [
-    daemon,
-    settled ? status : withFix(status, logsOnly(status.fix)),
-    { name: "logs", ok: true, info: true, detail: underHome(dirname(logPath(toolHome()))) },
-  ];
-  return { checks, jobs };
+interface Found {
+  checks: Check[];
+  jobs: JobHealth[];
 }
 
-function logsOnly(fix: string | undefined): string | undefined {
-  const kept = fix?.split(" && ").filter((part) => part.startsWith("aireg logs "));
+/** The daemon, the jobs it runs and where it logs. */
+export async function background(): Promise<Found> {
+  const config = await readConfig();
+  const read = await readJobHealth(config);
+  const checks: Check[] = [
+    await daemonCheck(config),
+    jobsCheck(read, config.paused),
+    { name: "logs", ok: true, info: true, detail: underHome(dirname(logPath(toolHome()))) },
+  ];
+  return { checks, jobs: read.jobs };
+}
+
+// Every other aireg command can start the daemon, or replace one on another version.
+const LEAVES_DAEMON = ["aireg logs", "aireg doctor", "aireg daemon status", "aireg self update"];
+
+/** Until `aireg daemon start` can settle the daemon, offer only fixes that leave it alone. */
+export function heldWhileUnsettled({ checks, jobs }: Found): Found {
+  const daemon = checks.find((check) => check.name === "daemon");
+  if (daemon === undefined || daemon.ok || daemon.fix === DAEMON_START) return { checks, jobs };
+  return {
+    checks: checks.map((check) => withFix(check, leavingDaemon(check.fix))),
+    jobs: jobs.map((job) => withFix(job, leavingDaemon(job.fix))),
+  };
+}
+
+function leavingDaemon(fix: string | undefined): string | undefined {
+  const kept = fix
+    ?.split(" && ")
+    .filter(
+      (part) =>
+        !part.startsWith("aireg ") ||
+        LEAVES_DAEMON.some((safe) => part === safe || part.startsWith(`${safe} `)),
+    );
   return kept === undefined || kept.length === 0 ? undefined : kept.join(" && ");
 }
 

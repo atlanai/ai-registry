@@ -26,7 +26,7 @@ const SIGN_IN_CODES = new Set(
 
 interface History {
   runs: readonly RunRecord[];
-  /** The scheduler's count of runs that put the lock back, so doctor and the backoff agree. */
+  /** Runs that put the lock back, by the scheduler's own `cycles()`. */
   cycling: number;
 }
 
@@ -198,7 +198,11 @@ export function jobsCheck({ jobs, unreadable }: JobsRead, paused: boolean): Chec
       Math.max(...jobs.map((job) => job.last?.finishedAtMs ?? 0)),
       Date.now(),
     );
-    const when = newest === 0 ? "no run yet" : `last run ${ago(newest)}`;
+    const requested = jobs.reduce((sum, job) => sum + job.lastHour.runs, 0);
+    // Runs canceled for another writer finish none; say so rather than that none ran.
+    const none =
+      requested === 0 ? "no run yet" : `${plural(requested, "run")} this hour, none completed`;
+    const when = newest === 0 ? none : `last run ${ago(newest)}`;
     const disabled = off.length === 0 ? "" : `, ${off.length} disabled`;
     const detail = `${plural(jobs.length, "job")}${disabled}, ${when}`;
     return fix === ""

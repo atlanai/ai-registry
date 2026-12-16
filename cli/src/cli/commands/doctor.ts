@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { advertisedCapabilities } from "#adapter/contract.ts";
 import { gte } from "#adapter/semver.ts";
 import { plural, sanitizeText } from "#adapter/text.ts";
-import { background } from "#cli/commands/doctor/background.ts";
+import { background, heldWhileUnsettled } from "#cli/commands/doctor/background.ts";
 import type { Check, DoctorResult } from "#cli/commands/doctor/result.ts";
 import { DOCTOR_COMMAND } from "#cli/commands/doctor/spec.ts";
 import {
@@ -47,8 +47,11 @@ export const { run } = defineCommand({
   },
   async run(_options, context): Promise<Found> {
     const found = await loadAdapters();
-    const { checks: running, jobs } = await background();
-    const checks = [...(await checksFor(context.cwd, found)), ...running];
+    const running = await background();
+    const { checks, jobs } = heldWhileUnsettled({
+      checks: [...(await checksFor(context.cwd, found)), ...running.checks],
+      jobs: running.jobs,
+    });
     const adapters = found.loaded.map((adapter) => ({
       id: adapter.id,
       displayName: adapter.displayName,

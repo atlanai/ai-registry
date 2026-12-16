@@ -21,7 +21,6 @@ export async function daemonCheck(config: RegistryConfig): Promise<Check> {
 }
 
 function daemonState(probe: DaemonProbe, config: RegistryConfig): Check {
-  const start = DAEMON_START;
   const scheduled = config.paused ? 0 : config.jobs.filter((job) => job.schedule.enabled).length;
   switch (probe.status) {
     case "down":
@@ -31,7 +30,7 @@ function daemonState(probe: DaemonProbe, config: RegistryConfig): Check {
             name: "daemon",
             ok: false,
             detail: `not running, so ${plural(scheduled, "scheduled job")} cannot run`,
-            fix: start,
+            fix: DAEMON_START,
           };
     case "stopping":
       return { name: "daemon", ok: true, info: true, detail: `${probe.version}, stopping` };
@@ -40,16 +39,16 @@ function daemonState(probe: DaemonProbe, config: RegistryConfig): Check {
         name: "daemon",
         ok: false,
         detail: `an older daemon (pid ${probe.pid}) is running`,
-        fix: start,
+        fix: DAEMON_START,
       };
     case "foreign":
       return { name: "daemon", ok: false, detail: "another program answers at its socket" };
     case "ready":
-      return ready(probe.version, start);
+      return ready(probe.version);
   }
 }
 
-function ready(version: string, start: string): Check {
+function ready(version: string): Check {
   if (version === VERSION) return { name: "daemon", ok: true, detail: `${version}, running` };
   // As `aireg daemon start` decides it, so its fix replaces exactly the daemons flagged here.
   if (!gte(version, VERSION)) {
@@ -57,7 +56,7 @@ function ready(version: string, start: string): Check {
       name: "daemon",
       ok: false,
       detail: `${version} is running, older than this aireg (${VERSION})`,
-      fix: start,
+      fix: DAEMON_START,
     };
   }
   // A problem too: every job command from this aireg would replace it with an older one.
