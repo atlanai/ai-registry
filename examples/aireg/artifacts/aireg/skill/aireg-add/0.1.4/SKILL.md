@@ -130,7 +130,9 @@ the way it was installed), then run
 and `aireg logs --daemon --since 1h --level warn --tail 100 --json` show, and run no
 `aireg job` command but `list`. Read `data.checks` by `name`: `daemon` says whether it runs and
 on this aireg's version, `jobs` gives one verdict over every job, and `logs` names the log
-folder, read only through `aireg logs`. A check can be `ok` and still carry a `fix`.
+folder, read only through `aireg logs`. A check can be `ok` and still carry a `fix`: offer any
+other check's `fix` and run none without asking, since they install skills, update aireg or
+restart the daemon.
 
 Most aireg commands that reach the daemon start it, or replace one on another version, newer
 ones included. So until the `daemon` check is `ok`, has no `fix` and doesn't say the daemon is
@@ -142,9 +144,10 @@ the last case below:
 
 - Its `fix` is `aireg daemon start` (the daemon is down or older): offer it, then check again.
   Once the daemon was started, offer the `autostart` check's `fix` too, so it starts at login.
-- Its `fix` is `aireg self update` (the daemon is newer): offer it, saying it restarts the
-  daemon on the latest release, then check again.
-- Its `detail` says the daemon is stopping: wait a few seconds and check again, twice at most,
+- Its `fix` is `aireg self update` (the daemon is newer): offer it, saying it updates aireg to
+  the latest release and restarts the daemon on it, or changes nothing when aireg already is the
+  latest, then check again.
+- Its `detail` says the daemon is stopping: run `aireg doctor --json` again, twice at most,
   then treat it as the case below.
 - Otherwise, or if the user declines: tell the user what its `detail` says, change nothing, and
   report what the commands above show.
@@ -153,11 +156,11 @@ If the `jobs` check says run history cannot be read, report that and judge no jo
 it says jobs are paused, no job runs on its schedule and none gets a `problem`: offer
 `aireg job resume`, don't run it. An empty `data.jobs` means no job keeps these installs
 current: see step 5. `data.jobs` holds every job on this machine; the folder a job keeps
-current is the first `steps[].root` of the `data.jobs[]` entry with the same `id` in
-`aireg job list --json`. Each job has its `id`,
-`enabled`, `lastHour` (counts of `runs`, `watch`, `changed` and `failed`), `failing` (failed
-runs in a row), `last` (the newest run that finished on its own; none means no run has),
-`reason` (why `last` failed), and `problem` and `fix` when something is wrong. A job with
+current is the `root` of the first step in `steps` that has one, in the `data.jobs[]` entry
+with the same `id` in `aireg job list --json`. Each job has its `id`, `enabled`, `lastHour`
+(counts of `runs`, `watch`, `changed` and `failed`), `failing` (failed runs in a row), `last`
+(the newest run that finished on its own; none means no run has), `reason` (why `last`
+failed), and `problem` and `fix` when something is wrong. A job with
 `enabled: false` may be off on purpose: offer `aireg job enable <job>`, don't run it. A `fix`
 can join commands with `&&`: split it and treat each command by the rules here, with `--json`.
 Below, `<job>` is the job's `id`, `<run>` is `last.id`, and `<id>` is any of `data.runs[].id`
@@ -174,8 +177,8 @@ For one run, `aireg logs --daemon --grep <run> --json` shows what the daemon log
 `aireg logs --daemon --since 1h --level warn --tail 100 --json` the last hour's warnings.
 
 Ask before `aireg daemon stop` or `restart`, `aireg job start`, `pause`, `disable`, `remove`,
-`cancel` or `retry`, `aireg auth logout` or `remove`, or anything else that stops or changes a job:
-updates the user relies on depend on it.
+`cancel` or `retry`, `aireg auth logout` or `remove`, `aireg unlock`, or anything else that
+stops or changes a job: updates the user relies on depend on it.
 
 ## In CI
 
