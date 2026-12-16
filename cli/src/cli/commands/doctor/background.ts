@@ -24,12 +24,18 @@ export async function background(): Promise<Background> {
     jobsCheck(read, config.paused),
     { name: "logs", ok: true, info: true, detail: underHome(dirname(logPath(toolHome()))) },
   ];
-  return { checks, jobs: read.jobs, settleable: daemon.ok || daemon.fix === DAEMON_START };
+  return { checks, jobs: read.jobs, settleable: settleable(daemon) };
+}
+
+/** Clear, or cleared by `aireg daemon start`, which leaves a busy, foreign or newer daemon alone. */
+export function settleable(daemon: Check): boolean {
+  return daemon.ok || daemon.fix === DAEMON_START;
 }
 
 // Every other aireg command can start the daemon or replace it; `self update` only with the
 // latest release, which is what a newer daemon needs.
-const LEAVES_DAEMON = ["aireg logs", "aireg self update"];
+const SELF_UPDATE = "aireg self update";
+const NAMES_AIREG = /\baireg(\.exe|@\S*)?\s/;
 
 /**
  * Until `aireg daemon start` can settle the daemon, offer no fix that would replace it. Doctor's
@@ -50,8 +56,7 @@ export function heldWhileUnsettled(
 }
 
 const safe = (part: string) =>
-  !part.startsWith("aireg ") ||
-  LEAVES_DAEMON.some((command) => part === command || part.startsWith(`${command} `));
+  part === SELF_UPDATE || part.startsWith("aireg logs ") || !NAMES_AIREG.test(part);
 
 function safeParts(fix: string | undefined): string | undefined {
   const kept = fix?.split(" && ").filter(safe);
@@ -61,7 +66,8 @@ function safeParts(fix: string | undefined): string | undefined {
 // Another's fix may hold an aireg command inside quotes, so it is kept only if it names none else.
 function wholeIfSafe(fix: string | undefined): string | undefined {
   if (fix === undefined) return undefined;
-  return /\baireg\s/.test(fix.replace(/^aireg (logs|self update)\b/, "")) ? undefined : fix;
+  if (fix === SELF_UPDATE) return fix;
+  return NAMES_AIREG.test(fix.replace(/^aireg logs\b/, "")) ? undefined : fix;
 }
 
 function withFix<T extends { fix?: string }>(item: T, fix: string | undefined): T {

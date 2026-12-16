@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Background } from "./background.ts";
-import { heldWhileUnsettled } from "./background.ts";
-import type { JobHealth } from "./result.ts";
+import { heldWhileUnsettled, settleable } from "./background.ts";
+import type { Check, JobHealth } from "./result.ts";
 
 const job = (fix: string) => ({ id: "job_a", fix }) as JobHealth;
 
@@ -24,8 +24,6 @@ const newer: Background = {
 
 test("offers no command that would replace a newer daemon, whichever check carries it", () => {
   const { checks, jobs } = heldWhileUnsettled(newer, [
-    // Named like doctor's own check, so the verdict must not be looked up by name.
-    { name: "daemon", ok: true, detail: "an adapter's own daemon" },
     {
       name: "autostart",
       ok: false,
@@ -39,11 +37,14 @@ test("offers no command that would replace a newer daemon, whichever check carri
       detail: "signed out",
       fix: "sh -c 'aireg logs && aireg auth login acme'",
     },
+    { name: "beta", ok: false, detail: "old", fix: "aireg self update --rollback" },
+    { name: "gamma", ok: false, detail: "next", fix: "npx aireg@next job start job_a" },
   ]);
   expect(checks.map((check) => check.fix)).toEqual([
     undefined,
-    undefined,
     "chmod 700 ~/.aireg",
+    undefined,
+    undefined,
     undefined,
     "aireg self update",
     "aireg logs --daemon --grep run_1",
@@ -56,4 +57,19 @@ test("keeps every fix while `aireg daemon start` can settle the daemon", () => {
   const { checks, jobs } = heldWhileUnsettled({ ...newer, settleable: true }, others);
   expect(checks).toEqual([...others, ...newer.checks]);
   expect(jobs).toEqual(newer.jobs);
+});
+
+const daemon = (ok: boolean, detail: string, fix?: string): Check =>
+  fix === undefined ? { name: "daemon", ok, detail } : { name: "daemon", ok, detail, fix };
+
+test.each<[Check, boolean]>([
+  [daemon(true, "running"), true],
+  [daemon(false, "not running", "aireg daemon start"), true],
+  [daemon(false, "older", "aireg daemon start"), true],
+  [daemon(false, "newer", "aireg self update"), false],
+  [daemon(false, "newer, on a build that cannot update"), false],
+  [daemon(false, "busy", "aireg logs --daemon --since 1h --level warn --tail 100"), false],
+  [daemon(false, "another program answers at its socket"), false],
+])("holds fixes only while `aireg daemon start` cannot settle %o", (check, expected) => {
+  expect(settleable(check)).toBe(expected);
 });
