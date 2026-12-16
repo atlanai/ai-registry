@@ -259,7 +259,7 @@ export class SqliteRunStore implements RunStore {
     return row === undefined ? undefined : toEvent(row as Row);
   }
 
-  /** By run id; a run that recorded none, or a value in a shape this daemon does not read, is left out. */
+  /** By run id; a run that recorded none, or a value this daemon does not read, is left out. */
   lockDigests(runIds: readonly string[]): Map<string, string> {
     if (runIds.length === 0) return new Map();
     const holes = runIds.map(() => "?").join(", ");

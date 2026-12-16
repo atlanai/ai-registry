@@ -272,7 +272,7 @@ export class SyncRunner {
       state = result.state;
       errorCode = result.errorCode;
       retryable = result.retryable;
-      // Only this job's own changes, read before an adapter step or another job moves the lock.
+      // This job's own changes, read right after them; another job can still slip in between.
       if (result.counts.changed > 0) lockDigest = await lockDigestOf(work);
     }
 
@@ -392,7 +392,7 @@ export async function stepHandler(
 /** What the run left installed, so the scheduler can tell a job going round from one getting on. */
 async function lockDigestOf(work: ScopeWork): Promise<string | undefined> {
   try {
-    // Parsed, so an older aireg's layout of the same rows reads as the same state.
+    // Parsed, so formatting alone never reads as a new state.
     return sha256(formatLock(await readLock(scopeRoots(syncOptions(work, undefined), work.root))));
   } catch {
     // Unknown is never a cycle, so the job keeps its plain interval.

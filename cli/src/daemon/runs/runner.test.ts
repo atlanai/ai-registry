@@ -129,13 +129,14 @@ describe("a scheduled job that puts its lock back as it was", () => {
     expect(dueAt(job.target.job, history, false, settled) - settled).toBe(2 * every);
   });
 
-  test("is not blamed for a lock another job moved under it", async () => {
+  test("records no state for a run that changed nothing itself", async () => {
     const job = oneOff(userScopeDir());
     for (const text of [ONE, TWO, ONE]) await runLeaving(job, text);
 
     const history = withLockDigests(store, store.list({ accountId: account.id }));
     const settled = history[0]?.finishedAtMs as number;
     const every = job.target.job.schedule.every * 1_000;
+    // Steady, so the quiet backoff does not hide whether these runs read as a cycle.
     expect(dueAt(job.target.job, history, true, settled) - settled).toBe(every);
   });
 });

@@ -41,7 +41,7 @@ describe("dueAt", () => {
   });
 });
 
-/** Newest first, as the store lists them: each run changed one item and left the lock at `digest`. */
+/** Newest first, as the store lists them: each run changed one item and left the lock there. */
 function lockHistory(digests: readonly string[]): PastRun[] {
   return digests.map((lockDigest, index) => ({
     ...run({ id: `run_${index}`, counts: { ...EMPTY_RUN_COUNTS, examined: 1, changed: 1 } }),
@@ -66,6 +66,12 @@ describe("dueAt for a job that keeps changing its lock", () => {
 
   test("keeps the plain interval for a job whose changes never touch the lock", () => {
     expect(dueAt(WATCH, lockHistory(["a", "a", "a", "a"]))).toBe(60_000);
+  });
+
+  test("keeps the plain interval with a quiet run between two that left the same lock", () => {
+    const [latest, , oldest] = lockHistory(["a", "b", "a"]);
+    const quiet = run({ id: "run_quiet", counts: { ...EMPTY_RUN_COUNTS, examined: 1 } });
+    expect(dueAt(WATCH, [latest as PastRun, quiet, oldest as PastRun])).toBe(60_000);
   });
 
   test("keeps the plain interval once the job leaves the cycle", () => {

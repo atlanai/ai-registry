@@ -200,7 +200,7 @@ function repeats(recent: readonly RunRecord[], latest: RunRecord): number {
  */
 function returns(recent: readonly PastRun[], latest: PastRun): number {
   if (latest.lockDigest === undefined) return 0;
-  // An edited job is a new question; an interrupted run moved nothing.
+  // An edited job is a new question; an interrupted run recorded nothing.
   const runs = recent.filter(
     (run) => run.configRevision === latest.configRevision && !isInterrupted(run.state),
   );
@@ -208,7 +208,10 @@ function returns(recent: readonly PastRun[], latest: PastRun): number {
   for (const [index, run] of runs.entries()) {
     // A quiet run breaks the chain, and a run a person asked for starts it again.
     if (run.lockDigest === undefined || run.trigger === "manual") break;
-    const [previous, ...earlier] = runs.slice(index + 1);
+    // Against the last state a run recorded, so a quiet run between two equal ones is no cycle.
+    const [previous, ...earlier] = runs
+      .slice(index + 1)
+      .filter((before) => before.lockDigest !== undefined);
     if (previous === undefined || previous.lockDigest === run.lockDigest) break;
     if (!earlier.some((before) => before.lockDigest === run.lockDigest)) break;
     count += 1;
