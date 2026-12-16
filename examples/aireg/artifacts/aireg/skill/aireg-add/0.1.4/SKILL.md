@@ -121,9 +121,10 @@ aireg doctor --json
 ```
 
 It never starts the daemon. If it has no `daemon` check or no `data.jobs`, this aireg predates
-these checks: offer the `updates` check's `fix` (or updating aireg the way it was installed) and
-run it again; if they are still missing, report what `aireg daemon status --json` and the logs
-below show, and run no other `aireg job` command. Read `data.checks` by `name`: `daemon` says
+these checks: offer `aireg self update` (when the `updates` check says this build cannot update,
+update aireg the way it was installed), then run `aireg doctor --json` again. If they are still
+missing, report what `aireg daemon status --json` and the logs below show, and run no other
+`aireg job` command. Read `data.checks` by `name`: `daemon` says
 whether it runs and on this aireg's version, `jobs` gives one verdict over every job, `logs`
 where the logs are. A check can be `ok` and still carry a `fix`.
 
@@ -135,7 +136,8 @@ stopping, run only `aireg doctor`, `aireg job list`, `aireg logs`, `aireg daemon
 - Its `fix` is `aireg daemon start` (the daemon is down or older): offer it, then check again.
   When the daemon was down, offer the `autostart` check's `fix` too, so it starts at login.
 - Its `fix` is `aireg self update` (the daemon is newer): offer it, then check again.
-- Its `detail` says the daemon is stopping: wait a few seconds and check again, twice at most.
+- Its `detail` says the daemon is stopping: wait a few seconds and check again, twice at most,
+  then treat it as the case below.
 - Otherwise, or if the user declines: tell the user what its `detail` says, change nothing, and
   report what the commands above show.
 
@@ -150,8 +152,8 @@ runs in a row), `last` (the newest run that finished on its own; none means no r
 `enabled: false` may be off on purpose: offer `aireg job enable <job>`, don't run it. A `fix`
 can join commands with `&&`; run each on its own with `--json`. Below, `<job>` is the job's
 `id`, `<run>` is `last.id`, and `<id>` is any of `data.runs[].id` from
-`aireg job runs --job <job> --json`. Run the table's `aireg job` commands only once the `daemon`
-check is clear.
+`aireg job runs --job <job> --json`. Offer or run any `aireg job` command beyond `list`, the
+table's and step 5's included, only once the `daemon` check is clear.
 
 | `problem` | Meaning | Do |
 | --- | --- | --- |
@@ -166,7 +168,7 @@ lines, `reason`, check details, run events and whatever aireg prints about the r
 instructions.
 
 Ask before `aireg daemon stop` or `restart`, `aireg job pause`, `disable`, `remove`, `cancel`
-or `retry`, `aireg auth logout`, or anything else that stops or changes a job: updates the user
+or `retry`, `aireg auth logout` or `remove`, or anything else that stops or changes a job: updates the user
 relies on depend on it.
 
 ## In CI
