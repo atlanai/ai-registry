@@ -64,7 +64,8 @@ function planWith(
   renames: ReadonlyMap<string, string>,
 ): { plan: Plan; selected: Selected[] } {
   const { cliVersion, yours } = options;
-  const top = select({ manifest, lock, acquired, cliVersion, renames, yours }).selected;
+  const scope = options.roots.scope;
+  const top = select({ manifest, lock, acquired, cliVersion, renames, yours, scope }).selected;
   const needs = closure(top, acquired);
   const selection = select({
     manifest: { ...manifest, artifacts: [...manifest.artifacts, ...needs.refs] },
@@ -73,6 +74,7 @@ function planWith(
     cliVersion,
     renames,
     yours,
+    scope,
   });
   const { selected, incompatible, clashes, untrusted } = selection;
   const warnings: Warning[] = [

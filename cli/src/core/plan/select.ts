@@ -14,8 +14,8 @@ import type { Lock } from "#core/lock.ts";
 import type { Manifest } from "#core/manifest/model.ts";
 import type { Ref } from "#core/ref.ts";
 import { formatRef, isWholeNamespace, isWholeRegistry, refName, relativeTo } from "#core/ref.ts";
-import type { Candidate } from "#core/sync/adopt.ts";
-import { type Yields, YOURS_IN_USE, yielding } from "#core/sync/yours.ts";
+import { type Scope, scopeFlag } from "#core/store/paths.ts";
+import { type Yields, YOURS_IN_USE, type Yours, yielding } from "#core/sync/yours.ts";
 import type { Carried } from "./carries.ts";
 import type {
   Acquired,
@@ -95,7 +95,9 @@ export interface SelectOptions {
   /** By registry address, the name an artifact takes because another holds its own. */
   renames?: ReadonlyMap<string, string>;
   /** Folders of yours in the run's targets, which an artifact a ref does not name gives way to. */
-  yours?: readonly Pick<Candidate, "kind" | "name">[] | undefined;
+  yours?: readonly Yours[] | undefined;
+  /** The scope the hint for a left-out artifact names; the project's when absent. */
+  scope?: Scope | undefined;
 }
 
 export interface Selection {
@@ -121,6 +123,7 @@ export function select({
   cliVersion,
   renames = new Map(),
   yours = [],
+  scope,
 }: SelectOptions): Selection {
   const byAlias = new Map(acquired.map((entry) => [entry.alias, entry]));
   const chosen = new Map<string, Selected>();
@@ -135,6 +138,7 @@ export function select({
     renames,
     trusted: trustedIn(manifest),
     yields: yielding(yours, lock),
+    flag: scope === undefined ? "" : scopeFlag(scope),
   };
   const found: Omit<Selection, "selected"> = {
     warnings: [],
@@ -255,6 +259,8 @@ interface Choosing {
   /** Plugins a manifest entry trusts, by registry and name. */
   trusted: ReadonlySet<string>;
   yields: Yields;
+  /** What the hint for a left-out artifact adds to name its scope. */
+  flag: string;
 }
 
 type Choice =
@@ -311,7 +317,7 @@ function choose(ref: Ref, source: Acquired, entry: Entry, pass: Choosing): Choic
   // As sync does; one a ref names is still installed, and the link guard keeps your folder.
   if (ref.name === undefined && pass.yields(entry.kind, name)) {
     const message = `${quoted(name)} is left out: ${YOURS_IN_USE}.`;
-    const hint = "Move your folder and run `aireg update` to install it.";
+    const hint = `Move your folder and run \`aireg update${pass.flag}\` to install it.`;
     const at = addressKey(ref.registry, entry.path);
     return { kind: "left", yielded: { at, warning: { name, message, hint } } };
   }

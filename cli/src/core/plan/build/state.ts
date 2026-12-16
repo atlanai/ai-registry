@@ -4,7 +4,7 @@ import type { Acquired, Action, Clash, Rewritten, Warning } from "#core/plan/mod
 import type { PlannedLink } from "#core/plan/projection.ts";
 import type { Survey } from "#core/plan/survey.ts";
 import type { Roots } from "#core/store/paths.ts";
-import type { Candidate } from "#core/sync/adopt.ts";
+import type { Yours } from "#core/sync/yours.ts";
 import type { Targets } from "#core/target/contract.ts";
 
 export interface BuildOptions {
@@ -33,7 +33,7 @@ export interface BuildOptions {
   /** Installed names whose copy on disk matches byte for byte, which aireg takes over. */
   adopt?: ReadonlySet<string>;
   /** Folders of yours in the targets, which an artifact no ref names gives way to. */
-  yours?: readonly Pick<Candidate, "kind" | "name">[];
+  yours?: readonly Yours[];
 }
 
 export interface BuildState {

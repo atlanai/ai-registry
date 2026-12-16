@@ -150,4 +150,14 @@ describe("a folder of yours named like an artifact a whole registry brings", () 
     expect(named.code, named.stderr).toBe(0);
     expect(named.stderr).not.toContain("a folder of yours with this name is in use");
   });
+
+  test("names your user scope in the hint there", async ({ home }) => {
+    const mine = join(home.dir, ".claude", "skills", "lint");
+    await mkdir(mine, { recursive: true });
+    await writeFile(join(mine, "SKILL.md"), "mine\n");
+    expect((await run("yours", ["registry", "add", market, "--as", "acme", "-g"])).code).toBe(0);
+    const added = await run("yours", ["add", "acme", "-g", "-y", "--no-auto-update"]);
+    expect(added.code, added.stderr).toBe(0);
+    expect(added.stderr).toContain("Move your folder and run `aireg update -g` to install it.");
+  });
 });

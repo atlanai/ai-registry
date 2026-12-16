@@ -5,7 +5,8 @@ import type { Targets } from "#core/target/contract.ts";
 import { readTargets } from "#core/target/placement.ts";
 import { type Candidate, candidates } from "./adopt.ts";
 
-type Yours = Pick<Candidate, "kind" | "name">;
+/** A folder of yours, by what an artifact that gives way to it is matched on. */
+export type Yours = Pick<Candidate, "kind" | "name">;
 
 /** Why sync, install and update leave out an artifact that gives way. */
 export const YOURS_IN_USE = "a folder of yours with this name is in use";
