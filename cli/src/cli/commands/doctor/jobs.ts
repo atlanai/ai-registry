@@ -202,7 +202,9 @@ export function jobsCheck({ jobs, unreadable }: JobsRead, paused: boolean): Chec
     const requested = jobs.reduce((sum, job) => sum + job.lastHour.runs, 0);
     // Runs canceled for another writer finish none; say so rather than that none ran.
     const none =
-      requested === 0 ? "no run yet" : `${plural(requested, "run")} this hour, none completed`;
+      requested === 0
+        ? "no run completed yet"
+        : `${plural(requested, "run")} this hour, none completed`;
     const when = newest === 0 ? none : `last run ${ago(newest)}`;
     const disabled = off.length === 0 ? "" : `, ${off.length} disabled`;
     const detail = `${plural(jobs.length, "job")}${disabled}, ${when}`;

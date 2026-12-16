@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 import { RunEventType } from "#core/run/model.ts";
@@ -27,13 +28,23 @@ describe("doctor on background jobs", () => {
   /** A job whose daemon is stopped, with `runs` finished after any it ran itself, newest last. */
   async function jobWithRuns(
     aireg: Aireg,
-    repo: string,
+    repo: string | { add: string[]; signIn: string[] },
     runs: readonly PastRun[],
     before: (jobId: string) => string[][] = () => [],
   ): Promise<{ jobId: string; ids: string[]; newest: string }> {
     await aireg(["init", "--for", "claude-code"]);
-    expect((await aireg(["registry", "add", `file://${repo}`, "--as", "kit"])).code).toBe(0);
-    expect((await aireg(["job", "add", "--registry", "kit"])).code).toBe(0);
+    const { add, signIn } =
+      typeof repo === "string" ? { add: [`file://${repo}`], signIn: [] } : repo;
+    const added = await aireg(["registry", "add", ...add, "--as", "kit"]);
+    expect(added.code, added.stderr).toBe(0);
+    for (const token of signIn) {
+      const login = await aireg(["auth", "login", "kit", "--token-stdin", "--yes"], {
+        input: `${token}\n`,
+      });
+      expect(login.code, login.stderr).toBe(0);
+    }
+    const job = await aireg(["job", "add", "--registry", "kit"]);
+    expect(job.code, job.stderr).toBe(0);
     const listed = (await aireg(["job", "list", "--json"])).json<{ jobs: { id: string }[] }>();
     const jobId = listed.data?.jobs[0]?.id as string;
     for (const args of before(jobId)) {
@@ -121,6 +132,45 @@ describe("doctor on background jobs", () => {
     expect(check(found, "jobs")).toMatchObject({
       ok: false,
       fix: `aireg job runs ${newest} && aireg logs --daemon --grep ${newest}`,
+    });
+  }, 120_000);
+
+  test("signs a refused job in again when its adapter keeps a sign-in", async ({ aireg, home }) => {
+    // Owner-only, as aireg makes it: under a 002 umask a plain mkdir is group-writable.
+    await mkdir(home.aireg, { recursive: true, mode: 0o700 });
+    const adapter = join(home.dir, "signs-in.mjs");
+    await writeFile(
+      adapter,
+      `export default {
+  id: "signs-in", displayName: "Signs in", protocol: 1, artifactKinds: ["skill"],
+  dispatch: { hosts: ["registry.acme.example"] },
+  capabilities: { pinsSource: false, auth: true },
+  auth: { login: async ({ token }) => ({ credential: { type: "bearer", accessToken: token } }) },
+  connect: async () => ({
+    resolve: async () => ({ artifacts: [] }),
+    fetch: async () => new Uint8Array(),
+    close: async () => {},
+  }),
+};
+`,
+    );
+    await writeFile(
+      join(home.aireg, "config.yml"),
+      `schemaVersion: 1\nrevision: 0\nadapters:\n  signs-in: ${adapter}\naccounts: []\njobs: []\n`,
+    );
+    const { jobId } = await jobWithRuns(
+      aireg,
+      {
+        add: ["https://registry.acme.example/team", "--adapter", "signs-in"],
+        signIn: ["synthetic"],
+      },
+      [{ errorCode: "adapter_unauthorized" }],
+    );
+
+    const found = await doctor(aireg);
+    expect(check(found, "jobs")).toMatchObject({
+      ok: false,
+      fix: `aireg auth login kit && aireg job start ${jobId}`,
     });
   }, 120_000);
 

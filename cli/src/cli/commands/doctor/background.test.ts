@@ -5,10 +5,17 @@ import type { Check, JobHealth } from "./result.ts";
 
 const job = (fix: string) => ({ id: "job_a", fix }) as JobHealth;
 
+const newerDaemon: Check = {
+  name: "daemon",
+  ok: false,
+  detail: "9.0.0 is running, newer",
+  fix: "aireg self update",
+};
+
 const newer: Background = {
-  settleable: false,
+  daemon: newerDaemon,
   checks: [
-    { name: "daemon", ok: false, detail: "9.0.0 is running, newer", fix: "aireg self update" },
+    newerDaemon,
     {
       name: "jobs",
       ok: false,
@@ -41,10 +48,12 @@ test("offers no command that would replace a newer daemon, whichever check carri
     { name: "gamma", ok: false, detail: "next", fix: "npx aireg@next job start job_a" },
     { name: "delta", ok: false, detail: "quoted", fix: `"aireg" job start job_a` },
     { name: "eps", ok: false, detail: "windows", fix: "aireg.cmd job start job_a" },
+    { name: "zeta", ok: false, detail: "powershell", fix: "aireg.ps1 job start job_a" },
   ]);
   expect(checks.map((check) => check.fix)).toEqual([
     undefined,
     "chmod 700 ~/.aireg",
+    undefined,
     undefined,
     undefined,
     undefined,
@@ -58,9 +67,27 @@ test("offers no command that would replace a newer daemon, whichever check carri
 
 test("keeps every fix while `aireg daemon start` can settle the daemon", () => {
   const others = [{ name: "autostart", ok: true, detail: "off", fix: "aireg daemon autostart on" }];
-  const { checks, jobs } = heldWhileUnsettled({ ...newer, settleable: true }, others);
+  const running = { name: "daemon", ok: true, detail: "running" };
+  const { checks, jobs } = heldWhileUnsettled({ ...newer, daemon: running }, others);
   expect(checks).toEqual([...others, ...newer.checks]);
   expect(jobs).toEqual(newer.jobs);
+});
+
+test("offers no update while the daemon is busy, since the update would stop it", () => {
+  const busy: Check = {
+    name: "daemon",
+    ok: false,
+    detail: "may be busy",
+    fix: "aireg logs --daemon --since 1h --level warn --tail 100",
+  };
+  const updates = {
+    name: "updates",
+    ok: true,
+    detail: "1.2.0 is available",
+    fix: "aireg self update",
+  };
+  const { checks } = heldWhileUnsettled({ daemon: busy, checks: [busy], jobs: [] }, [updates]);
+  expect(checks.map((check) => check.fix)).toEqual([undefined, busy.fix]);
 });
 
 const daemon = (ok: boolean, detail: string, fix?: string): Check =>
