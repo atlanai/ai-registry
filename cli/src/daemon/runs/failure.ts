@@ -126,7 +126,7 @@ export function dueAt(
   if (streak > 0) {
     return settled + Math.max(interval, retryBackoff(streak));
   }
-  const cycling = returns(recent, latest);
+  const cycling = cycles(recent, latest);
   // A steady job watches edits a person expects picked up soon; going round is not one.
   if (steady) return settled + grown(interval, cycling);
   return settled + grown(interval, Math.max(cycling, repeats(recent, latest)));
@@ -198,7 +198,7 @@ function repeats(recent: readonly RunRecord[], latest: RunRecord): number {
  * Runs in a row whose changes moved the job's lock back to a state it held a few runs before.
  * Each changed something, but the job is going round rather than getting anywhere.
  */
-function returns(recent: readonly PastRun[], latest: PastRun): number {
+function cycles(recent: readonly PastRun[], latest: PastRun): number {
   if (latest.lockDigest === undefined) return 0;
   // An edited job is a new question; an interrupted run recorded nothing.
   const runs = recent.filter(

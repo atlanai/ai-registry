@@ -126,7 +126,8 @@ describe("a scheduled job that puts its lock back as it was", () => {
     const history = withLockDigests(store, store.list({ accountId: account.id }));
     const settled = history[0]?.finishedAtMs as number;
     const every = job.target.job.schedule.every * 1_000;
-    expect(dueAt(job.target.job, history, false, settled) - settled).toBe(2 * every);
+    // Steady, so only the cycle can stretch the wait, not the quiet backoff.
+    expect(dueAt(job.target.job, history, true, settled) - settled).toBe(2 * every);
   });
 
   test("records no state for a run that changed nothing itself", async () => {
