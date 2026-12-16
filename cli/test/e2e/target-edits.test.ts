@@ -16,6 +16,7 @@ test.beforeAll(async ({ aireg: run, git: gitIn, tmp }) => {
   for (const version of ["1.0.0", "1.1.0"]) {
     built.skill(`platform/lint@${version}`, { body: `lint ${version}\n` });
   }
+  built.skill("platform/fmt@1.0.0", { body: "fmt\n" });
   await built.write();
 });
 
@@ -104,7 +105,7 @@ describe("a folder of yours where a link would go", () => {
   });
 });
 
-describe("a folder of yours named like an artifact a whole namespace brings", () => {
+describe("a folder of yours named like an artifact a whole registry brings", () => {
   const yours = () => join(root, "yours");
   const run = (args: string[]) => aireg(args, { cwd: yours() });
   const own = () => join(yours(), ".claude", "skills", "lint");
@@ -118,7 +119,7 @@ describe("a folder of yours named like an artifact a whole namespace brings", ()
   });
 
   test("wins, as sync lets it, so install and update leave the name out until it moves", async () => {
-    const added = await run(["add", "acme/platform", "-y"]);
+    const added = await run(["add", "acme", "-y"]);
     expect(added.code, added.stderr).toBe(0);
     expect(added.stderr).toMatch(/Did not install "platform\/lint": a folder of yours with this/);
     for (const again of [
@@ -129,10 +130,13 @@ describe("a folder of yours named like an artifact a whole namespace brings", ()
       expect(ran.code, ran.stderr).toBe(0);
       expect(JSON.parse(ran.stdout).data).toMatchObject({ changed: 0, installed: [], kept: [] });
     }
+    const outdated = await run(["outdated", "--json"]);
+    expect(outdated.code, outdated.stdout).toBe(0);
     expect(await readFile(join(own(), "SKILL.md"), "utf8")).toBe("mine\n");
 
     await rm(own(), { recursive: true });
-    const moved = JSON.parse((await run(["install", "--json"])).stdout).data;
+    expect((await run(["outdated"])).stdout).toMatch(/lint\s+acme\s+new/);
+    const moved = JSON.parse((await run(["update", "-y", "--json"])).stdout).data;
     expect(moved.installed).toEqual(["platform/lint"]);
   });
 });
