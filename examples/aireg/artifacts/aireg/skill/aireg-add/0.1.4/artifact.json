@@ -6,13 +6,13 @@
     "namespace": "aireg",
     "version": "0.1.4",
     "description": "Connect a registry and install, inspect, update or remove its skills and agents in a project or user scope. Use when managing registry installs, checking versions or provenance, diagnosing missing, edited or blocked copies in coding agents, or finding out why background sync stopped, keeps running, or runs a daemon on another version.",
-    "digest": "sha256:71f6643401125c535c163dc85a12fd0e88101945e1466ad2c9cc828cc0ff386b"
+    "digest": "sha256:96e133bed32319d6065b161ea4a145556bd332f1018d91de107b298806be9245"
   },
   "files": [
     {
       "path": "SKILL.md",
-      "digest": "sha256:0ca2e8c0b75c3d6262f1e81af7d1cf66fedb0488a0fb0bef5c1f60ccb66aef0e",
-      "size": 13026,
+      "digest": "sha256:4827c9e5ed56e934362decae90cf84fe588f10998faeea9193fd90817db77a59",
+      "size": 13301,
       "media_type": "text/markdown",
       "urls": [
         "SKILL.md"
