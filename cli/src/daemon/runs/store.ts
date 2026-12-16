@@ -321,8 +321,8 @@ export class SqliteRunStore implements RunStore {
   }
 
   /**
-   * For a reader beside the daemon: never creates, rebuilds or moves the file, so another
-   * version's history is refused rather than dropped.
+   * For a reader beside the daemon: never rebuilds, moves or writes the history, so another
+   * version's is refused rather than dropped. SQLite may still leave its -wal and -shm files.
    */
   static async openReadOnly(path: string): Promise<SqliteRunStore> {
     const { DatabaseSync } = (await import(SQLITE_BUILTIN)) as typeof import("node:sqlite");

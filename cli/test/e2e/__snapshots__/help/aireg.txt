@@ -61,7 +61,7 @@ Automate:
 Maintain:
   config          Read and write aireg's own settings
                   list  get  set  unset  path
-  doctor          Check that this machine can install artifacts
+  doctor          Check that this machine can install artifacts and keep them current
   unlock          Show or clear a stuck write lock
   backup          See or restore files of yours that aireg moved aside
                   list  restore

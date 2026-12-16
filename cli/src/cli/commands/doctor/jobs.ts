@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import { readRootManifest, resolveRegistry } from "#accounts/registry.ts";
 import { FAILURES, isAuthFailure, messageOf } from "#adapter/errors.ts";
 import { plural, sanitizeText } from "#adapter/text.ts";
@@ -9,11 +9,10 @@ import { isInterrupted, isTerminal, type RunRecord } from "#core/run/model.ts";
 import { ago, shellWord } from "#core/term/format.ts";
 import { cycles, failureStreak, type LockDigests, QUIET_LOOKBACK, withLockDigests } from "#daemon/runs/failure.ts";
 import { runDatabasePath, SqliteRunStore } from "#daemon/runs/store.ts";
+import { RUN_HISTORY_PER_JOB } from "#daemon/runs/store-schema.ts";
 
 const HOUR_MS = 60 * 60_000;
-/** Enough to count a busy hour without reading the whole history. */
-const HISTORY = 100;
-/** One every five minutes: more than edits by hand cause, so something keeps writing there. */
+/** One run every five minutes, each a read of the registry, whoever keeps writing there. */
 const BUSY_FLOOR = 12;
 const SIGN_IN_CODES = new Set(
   FAILURES.filter(isAuthFailure).map((failure) => `adapter_${failure}`),
@@ -36,13 +35,13 @@ export async function readJobHealth(config: RegistryConfig): Promise<JobsRead> {
   if (config.jobs.length === 0) return { jobs: [] };
   const byJob = new Map<string, History>();
   let unreadable: string | undefined;
-  // No database yet means no run yet; opening one would create it.
-  if (existsSync(runDatabasePath())) {
+  // No database, or an empty file, means no run yet.
+  if ((statSync(runDatabasePath(), { throwIfNoEntry: false })?.size ?? 0) > 0) {
     try {
       const store = await SqliteRunStore.openReadOnly(runDatabasePath());
       try {
         for (const job of config.jobs) {
-          const runs = store.list({ jobId: job.id, limit: HISTORY });
+          const runs = store.list({ jobId: job.id, limit: RUN_HISTORY_PER_JOB });
           byJob.set(job.id, { runs, cycling: cycling(store, runs) });
         }
       } finally {
@@ -57,7 +56,7 @@ export async function readJobHealth(config: RegistryConfig): Promise<JobsRead> {
     return last?.errorCode === undefined ? [] : [last.id];
   });
   const reasons = await failureReasons(new Set(failed));
-  const signsIn = await registriesThatSignIn(config);
+  const signsIn = await registriesThatSignIn(config, byJob);
   const jobs = config.jobs.map((job) =>
     jobHealth(job, byJob.get(job.id), reasons, signsIn, config.paused),
   );
@@ -65,11 +64,21 @@ export async function readJobHealth(config: RegistryConfig): Promise<JobsRead> {
 }
 
 /** `aireg auth login` refuses a registry whose adapter keeps no sign-in. */
-async function registriesThatSignIn(config: RegistryConfig): Promise<Map<string, string>> {
+async function registriesThatSignIn(
+  config: RegistryConfig,
+  byJob: ReadonlyMap<string, History>,
+): Promise<Map<string, string>> {
   const byAccount = new Map<string, string>();
+  const refused = new Set(
+    config.jobs.flatMap((job) => {
+      const code = lastOf(byJob.get(job.id)?.runs ?? [])?.errorCode;
+      return SIGN_IN_CODES.has(code ?? "") ? [job.account] : [];
+    }),
+  );
+  if (refused.size === 0) return byAccount;
   const manifest = await readRootManifest().catch(() => undefined);
   if (manifest === undefined) return byAccount;
-  for (const account of config.accounts) {
+  for (const account of config.accounts.filter(({ id }) => refused.has(id))) {
     try {
       const resolved = await resolveRegistry(manifest, account.registry, "user");
       if (resolved.adapter.auth?.login !== undefined) byAccount.set(account.id, account.registry);
@@ -80,8 +89,10 @@ async function registriesThatSignIn(config: RegistryConfig): Promise<Map<string,
   return byAccount;
 }
 
+/** Over finished runs only: one still running has left no lock yet. */
 function cycling(store: LockDigests, runs: readonly RunRecord[]): number {
-  const recent = withLockDigests(store, runs.slice(0, QUIET_LOOKBACK));
+  const finished = runs.filter((run) => run.finishedAtMs !== undefined);
+  const recent = withLockDigests(store, finished.slice(0, QUIET_LOOKBACK));
   const latest = recent.find((run) => run.finishedAtMs !== undefined);
   return latest === undefined ? 0 : cycles(recent, latest);
 }
@@ -149,7 +160,7 @@ function fixFor(
 
 const SAYS: Record<JobProblem, (job: JobHealth) => string> = {
   failing: (job) =>
-    `${job.name} failed its last ${plural(job.failing, "run")}${job.last?.errorCode === undefined ? "" : ` (${job.last.errorCode})`}, so the daemon waits longer between tries`,
+    `${job.name} failed its last ${plural(job.failing, "run")}${job.last?.errorCode === undefined ? "" : ` (${job.last.errorCode})`}`,
   cycling: (job) =>
     `${job.name} keeps undoing its own changes, putting back what an earlier run installed`,
   busy: (job) => `${job.name} was started ${job.lastHour.watch} times in the last hour by edits`,
@@ -172,16 +183,36 @@ export function jobsCheck({ jobs, unreadable }: JobsRead, paused: boolean): Chec
     };
   }
   const flagged = jobs.filter((job) => job.problem !== undefined);
+  const off = jobs.filter((job) => !job.enabled);
+  // Switched off on purpose, often, so a suggestion: a job that never runs keeps nothing current.
+  const enable = off.map((job) => `aireg job enable ${shellWord(job.id)}`);
+  const fix = unique([...flagged.map((job) => job.fix ?? ""), ...enable]);
   if (flagged.length === 0) {
-    const newest = Math.max(...jobs.map((job) => job.last?.finishedAtMs ?? 0));
+    const newest = Math.min(
+      Math.max(...jobs.map((job) => job.last?.finishedAtMs ?? 0)),
+      Date.now(),
+    );
     const when = newest === 0 ? "no run yet" : `last run ${ago(newest)}`;
-    return { name: "jobs", ok: true, detail: `${plural(jobs.length, "job")}, ${when}` };
+    const disabled = off.length === 0 ? "" : `, ${off.length} disabled`;
+    const detail = `${plural(jobs.length, "job")}${disabled}, ${when}`;
+    return fix === ""
+      ? { name: "jobs", ok: true, detail }
+      : { name: "jobs", ok: true, detail, fix };
   }
+  const says = flagged.map((job) => SAYS[job.problem as JobProblem](job));
+  if (off.length > 0) says.push(`${plural(off.length, "job")} disabled`);
   return {
     name: "jobs",
     // A job that fails or goes round gets nowhere; the others are worth a look.
     ok: !flagged.some((job) => job.problem === "failing" || job.problem === "cycling"),
-    detail: flagged.map((job) => SAYS[job.problem as JobProblem](job)).join("; "),
-    fix: flagged.map((job) => job.fix).join(" && "),
+    detail: says.join("; "),
+    fix,
   };
+}
+
+/** Two jobs refused by one registry need one sign-in. */
+function unique(fixes: readonly string[]): string {
+  return [...new Set(fixes.flatMap((fix) => fix.split(" && ")).filter((part) => part !== ""))].join(
+    " && ",
+  );
 }

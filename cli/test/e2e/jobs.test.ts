@@ -201,6 +201,9 @@ describe("doctor on background jobs", () => {
     errorCode?: string;
     changed?: number;
     lockDigest?: string;
+    trigger?: "schedule" | "watch";
+    /** Started and not finished yet. */
+    running?: boolean;
   }
 
   /** A job whose daemon is stopped, with `runs` finished after any it ran itself, newest last. */
@@ -208,7 +211,7 @@ describe("doctor on background jobs", () => {
     aireg: Aireg,
     repo: string,
     runs: readonly PastRun[],
-  ): Promise<{ jobId: string; newest: string }> {
+  ): Promise<{ jobId: string; newest: string; finished: string }> {
     await aireg(["init", "--for", "claude-code"]);
     expect((await aireg(["registry", "add", `file://${repo}`, "--as", "kit"])).code).toBe(0);
     expect((await aireg(["job", "add", "--registry", "kit"])).code).toBe(0);
@@ -218,8 +221,9 @@ describe("doctor on background jobs", () => {
 
     const store = await SqliteRunStore.open(runDatabasePath());
     let newest = "";
+    let finished = "";
     try {
-      const start = Date.now();
+      const start = Date.now() - runs.length * 10 - 1_000;
       runs.forEach((past, index) => {
         const at = start + index * 10;
         newest = `run_${randomUUID()}`;
@@ -229,7 +233,7 @@ describe("doctor on background jobs", () => {
           accountId: "kit",
           configRevision: 1,
           mode: "sync",
-          trigger: "schedule",
+          trigger: past.trigger ?? "schedule",
           requestedAtMs: at,
           deadlineAtMs: at + 1_000,
         });
@@ -242,6 +246,8 @@ describe("doctor on background jobs", () => {
             outcome: "changed",
           });
         }
+        if (past.running === true) return;
+        finished = newest;
         const { errorCode, lockDigest } = past;
         store.finish(newest, {
           state: past.state ?? (errorCode === undefined ? "succeeded" : "failed"),
@@ -253,7 +259,7 @@ describe("doctor on background jobs", () => {
     } finally {
       store.close();
     }
-    return { jobId, newest };
+    return { jobId, newest, finished };
   }
 
   async function doctor(aireg: Aireg): Promise<Doctor> {
@@ -328,15 +334,19 @@ describe("doctor on background jobs", () => {
     expect(job?.problem).toBeUndefined();
   }, 120_000);
 
-  test("flags a job whose runs keep putting its lock back", async ({ aireg, repo }) => {
-    const { jobId, newest } = await jobWithRuns(aireg, repo, [
+  test("flags a job whose runs keep putting its lock back, even mid-run", async ({
+    aireg,
+    repo,
+  }) => {
+    const { jobId, finished } = await jobWithRuns(aireg, repo, [
       { changed: 1, lockDigest: "a" },
       { changed: 1, lockDigest: "b" },
       { changed: 1, lockDigest: "a" },
+      { running: true },
     ]);
 
     const found = await doctor(aireg);
-    expect(check(found, "jobs")).toMatchObject({ ok: false, fix: `aireg job runs ${newest}` });
+    expect(check(found, "jobs")).toMatchObject({ ok: false, fix: `aireg job runs ${finished}` });
     expect(found.jobs).toContainEqual(expect.objectContaining({ id: jobId, problem: "cycling" }));
   }, 120_000);
 
@@ -346,5 +356,23 @@ describe("doctor on background jobs", () => {
     const found = await doctor(aireg);
     expect(check(found, "jobs")).toMatchObject({ ok: true, fix: `aireg job runs ${newest}` });
     expect(found.jobs).toContainEqual(expect.objectContaining({ id: jobId, problem: "attention" }));
+  }, 120_000);
+
+  test("suggests a look at a job its folder's edits keep starting", async ({ aireg, repo }) => {
+    const { jobId } = await jobWithRuns(aireg, repo, Array(13).fill({ trigger: "watch" }));
+
+    const found = await doctor(aireg);
+    expect(check(found, "jobs")).toMatchObject({ ok: true, fix: `aireg job runs --job ${jobId}` });
+    expect(found.jobs).toContainEqual(expect.objectContaining({ id: jobId, problem: "busy" }));
+  }, 120_000);
+
+  test("names a disabled job and how to switch it back on", async ({ aireg, repo }) => {
+    const { jobId } = await jobWithRuns(aireg, repo, [{ errorCode: "adapter_unavailable" }]);
+    expect((await aireg(["job", "disable", jobId])).code).toBe(0);
+    expect((await aireg(["daemon", "stop"])).code).toBe(0);
+
+    const found = await doctor(aireg);
+    expect(check(found, "jobs")).toMatchObject({ ok: true, fix: `aireg job enable ${jobId}` });
+    expect(check(found, "jobs")?.detail).toContain("1 disabled");
   }, 120_000);
 });
