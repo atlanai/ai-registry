@@ -58,9 +58,10 @@ function ready(version: string, start: string): Check {
       fix: start,
     };
   }
+  // A problem too: every job command from this aireg would replace it with an older one.
   const newer = `${version} is running, newer than this aireg (${VERSION})`;
   // A build without a release stamp cannot update itself.
   return releaseStamp() === undefined
-    ? { name: "daemon", ok: true, detail: newer }
-    : { name: "daemon", ok: true, detail: newer, fix: "aireg self update" };
+    ? { name: "daemon", ok: false, detail: newer }
+    : { name: "daemon", ok: false, detail: newer, fix: "aireg self update" };
 }

@@ -42,9 +42,9 @@ export interface JobHealth {
   lastHour: { runs: number; watch: number; changed: number; failed: number };
   /** Failed runs in a row, newest first; the daemon waits longer between them. */
   failing: number;
-  /** The newest finished run, as `aireg job runs` shows it. */
+  /** The newest run that finished on its own, not canceled or cut off, as `aireg job runs` shows it. */
   last?: RunRecord;
-  /** Why the newest finished run failed, from the daemon's log. */
+  /** Why `last` failed, from the daemon's log. */
   reason?: string;
   problem?: JobProblem;
   /** Commands that fix it or show why, joined with ` && `. */

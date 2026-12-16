@@ -197,7 +197,7 @@ describe("doctor on background jobs", () => {
   }
 
   interface PastRun {
-    state?: "succeeded" | "attention" | "failed";
+    state?: "succeeded" | "attention" | "failed" | "canceled";
     errorCode?: string;
     changed?: number;
     lockDigest?: string;
@@ -212,7 +212,7 @@ describe("doctor on background jobs", () => {
     repo: string,
     runs: readonly PastRun[],
     before: (jobId: string) => string[][] = () => [],
-  ): Promise<{ jobId: string; newest: string; finished: string }> {
+  ): Promise<{ jobId: string; ids: string[]; newest: string }> {
     await aireg(["init", "--for", "claude-code"]);
     expect((await aireg(["registry", "add", `file://${repo}`, "--as", "kit"])).code).toBe(0);
     expect((await aireg(["job", "add", "--registry", "kit"])).code).toBe(0);
@@ -225,14 +225,15 @@ describe("doctor on background jobs", () => {
     expect((await aireg(["daemon", "stop"])).code).toBe(0);
 
     const store = await SqliteRunStore.open(runDatabasePath());
+    const ids: string[] = [];
     let newest = "";
-    let finished = "";
     try {
       // After any run the daemon started before it stopped, so the seeded runs are the newest.
       const start = Date.now();
       runs.forEach((past, index) => {
         const at = start + index * 10;
         newest = `run_${randomUUID()}`;
+        ids.push(newest);
         store.create({
           id: newest,
           jobId,
@@ -253,7 +254,6 @@ describe("doctor on background jobs", () => {
           });
         }
         if (past.running === true) return;
-        finished = newest;
         const { errorCode, lockDigest } = past;
         store.finish(newest, {
           state: past.state ?? (errorCode === undefined ? "succeeded" : "failed"),
@@ -265,7 +265,7 @@ describe("doctor on background jobs", () => {
     } finally {
       store.close();
     }
-    return { jobId, newest, finished };
+    return { jobId, ids, newest };
   }
 
   async function doctor(aireg: Aireg): Promise<Doctor> {
@@ -338,19 +338,20 @@ describe("doctor on background jobs", () => {
     expect(job?.problem).toBeUndefined();
   }, 120_000);
 
-  test("flags a job whose runs keep putting its lock back, even mid-run", async ({
+  test("flags a job whose runs keep putting its lock back, after a canceled run and mid-run", async ({
     aireg,
     repo,
   }) => {
-    const { jobId, finished } = await jobWithRuns(aireg, repo, [
+    const { jobId, ids } = await jobWithRuns(aireg, repo, [
       { changed: 1, lockDigest: "a" },
       { changed: 1, lockDigest: "b" },
       { changed: 1, lockDigest: "a" },
+      { state: "canceled" },
       { running: true },
     ]);
 
     const found = await doctor(aireg);
-    expect(check(found, "jobs")).toMatchObject({ ok: false, fix: `aireg job runs ${finished}` });
+    expect(check(found, "jobs")).toMatchObject({ ok: false, fix: `aireg job runs ${ids[2]}` });
     expect(found.jobs).toContainEqual(expect.objectContaining({ id: jobId, problem: "cycling" }));
   }, 120_000);
 

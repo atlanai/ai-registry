@@ -41,9 +41,9 @@ export async function readJobHealth(config: RegistryConfig): Promise<JobsRead> {
   if (config.jobs.length === 0) return { jobs: [] };
   const byJob = new Map<string, History>();
   let unreadable: string | undefined;
-  // No database, or an empty file, means no run yet.
-  if ((statSync(runDatabasePath(), { throwIfNoEntry: false })?.size ?? 0) > 0) {
-    try {
+  try {
+    // No database, or an empty file, means no run yet.
+    if ((statSync(runDatabasePath(), { throwIfNoEntry: false })?.size ?? 0) > 0) {
       const store = await SqliteRunStore.openReadOnly(runDatabasePath());
       try {
         for (const job of config.jobs) {
@@ -53,9 +53,9 @@ export async function readJobHealth(config: RegistryConfig): Promise<JobsRead> {
       } finally {
         store.close();
       }
-    } catch (error) {
-      unreadable = sanitizeText(messageOf(error), 500);
     }
+  } catch (error) {
+    unreadable = sanitizeText(messageOf(error), 500);
   }
   const failed = [...byJob.values()].flatMap(({ runs }) => {
     const last = lastOf(runs);
@@ -95,9 +95,9 @@ async function registriesThatSignIn(
   return byAccount;
 }
 
-/** Over finished runs only: one still running has left no lock yet. */
+/** Over runs that finished on their own: one running or cut off has left no lock. */
 function cycling(store: LockDigests, runs: readonly RunRecord[]): number {
-  const finished = runs.filter((run) => run.finishedAtMs !== undefined);
+  const finished = runs.filter((run) => isTerminal(run.state) && !isInterrupted(run.state));
   const recent = withLockDigests(store, finished.slice(0, QUIET_LOOKBACK));
   const [latest] = recent;
   return latest === undefined ? 0 : cycles(recent, latest);
