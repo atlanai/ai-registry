@@ -130,9 +130,9 @@ the way it was installed), then run
 and `aireg logs --daemon --since 1h --level warn --tail 100 --json` show, and run no
 `aireg job` command but `list`. Read `data.checks` by `name`: `daemon` says whether it runs and
 on this aireg's version, `jobs` gives one verdict over every job, and `logs` names the log
-folder, read only through `aireg logs`. A check can be `ok` and still carry a `fix`: offer any
-other check's `fix` and run none without asking, since they install skills, update aireg or
-restart the daemon.
+folder, read only through `aireg logs`. A check can be `ok` and still carry a `fix`: offer the
+`fix` of any check but `daemon` and `jobs`, whose rules are below, and run none without asking,
+since they install skills, update aireg or restart the daemon.
 
 Most aireg commands that reach the daemon start it, or replace one on another version, newer
 ones included. So until the `daemon` check is `ok`, has no `fix` and doesn't say the daemon is
@@ -143,7 +143,8 @@ Settle the check first, offering each fix once; if the check then says the same,
 the last case below:
 
 - Its `fix` is `aireg daemon start` (the daemon is down or older): offer it, then check again.
-  Once the daemon was started, offer the `autostart` check's `fix` too, so it starts at login.
+  Once the daemon was started, offer the `autostart` check's `fix` too, so it starts at login,
+  telling the user what its `detail` says.
 - Its `fix` is `aireg self update` (the daemon is newer): offer it, saying it updates aireg to
   the latest release and restarts the daemon on it, or changes nothing when aireg already is the
   latest, then check again.
