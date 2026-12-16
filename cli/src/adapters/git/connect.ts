@@ -37,6 +37,7 @@ export async function connect(context: SourceContext): Promise<SourceHandle> {
   const limits: GitLimits = {
     timeoutMs: context.limits.timeoutMs,
     timeoutSetting: context.limits.timeoutSetting,
+    retries: context.limits.retries,
     signal: context.signal,
   };
   const versions = new GitVersions({
