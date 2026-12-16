@@ -6,7 +6,7 @@ import { advertisedCapabilities } from "#adapter/contract.ts";
 import { gte } from "#adapter/semver.ts";
 import { plural, sanitizeText } from "#adapter/text.ts";
 import { daemonCheck } from "#cli/commands/doctor/daemon.ts";
-import { jobsCheck, readJobHealth } from "#cli/commands/doctor/jobs.ts";
+import { type JobsRead, jobsCheck, readJobHealth } from "#cli/commands/doctor/jobs.ts";
 import type { Check, DoctorResult } from "#cli/commands/doctor/result.ts";
 import { DOCTOR_COMMAND } from "#cli/commands/doctor/spec.ts";
 import {
@@ -52,15 +52,15 @@ export const { run } = defineCommand({
   async run(_options, context): Promise<Found> {
     const found = await loadAdapters();
     const config = await readConfig();
-    const jobs = await readJobHealth(config);
-    const checks = [...(await checksFor(context.cwd, found)), ...(await background(config, jobs))];
+    const read = await readJobHealth(config);
+    const checks = [...(await checksFor(context.cwd, found)), ...(await background(config, read))];
     const adapters = found.loaded.map((adapter) => ({
       id: adapter.id,
       displayName: adapter.displayName,
       capabilities: advertisedCapabilities(adapter.capabilities),
     }));
     if (fatal(checks)) context.exit = ExitCode.Error;
-    return { checks, adapters, jobs };
+    return { checks, adapters, jobs: read.jobs };
   },
   data: ({ checks, adapters, jobs }): DoctorResult => ({
     problems: checks.filter((check) => !check.ok).length,
@@ -119,10 +119,10 @@ async function checksFor(
 }
 
 /** What keeps registries current after the command that set them up has exited. */
-async function background(config: RegistryConfig, jobs: DoctorResult["jobs"]): Promise<Check[]> {
+async function background(config: RegistryConfig, read: JobsRead): Promise<Check[]> {
   return [
     await daemonCheck(config),
-    jobsCheck(jobs, config.paused),
+    jobsCheck(read, config.paused),
     { name: "logs", ok: true, info: true, detail: underHome(dirname(logPath(toolHome()))) },
   ];
 }

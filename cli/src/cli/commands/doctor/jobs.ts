@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
-import { FAILURES, isAuthFailure } from "#adapter/errors.ts";
-import { plural } from "#adapter/text.ts";
+import { readRootManifest, resolveRegistry } from "#accounts/registry.ts";
+import { FAILURES, isAuthFailure, messageOf } from "#adapter/errors.ts";
+import { plural, sanitizeText } from "#adapter/text.ts";
 import type { Check, JobHealth, JobProblem } from "#cli/commands/doctor/result.ts";
-import type { Account, Job, RegistryConfig } from "#core/config/model.ts";
+import type { Job, RegistryConfig } from "#core/config/model.ts";
 import { failureReasons } from "#core/console/runs.ts";
 import { isInterrupted, isTerminal, type RunRecord } from "#core/run/model.ts";
 import { ago, shellWord } from "#core/term/format.ts";
@@ -12,10 +13,7 @@ import { runDatabasePath, SqliteRunStore } from "#daemon/runs/store.ts";
 const HOUR_MS = 60 * 60_000;
 /** Enough to count a busy hour without reading the whole history. */
 const HISTORY = 100;
-/**
- * Above the most runs a job that wakes itself gets in an hour once the daemon backs it off, so
- * past this the edits come from something else.
- */
+/** One every five minutes: more than edits by hand cause, so something keeps writing there. */
 const BUSY_FLOOR = 12;
 const SIGN_IN_CODES = new Set(
   FAILURES.filter(isAuthFailure).map((failure) => `adapter_${failure}`),
@@ -27,20 +25,31 @@ interface History {
   cycling: number;
 }
 
+export interface JobsRead {
+  jobs: JobHealth[];
+  /** Why the run history could not be read, when it could not. */
+  unreadable?: string;
+}
+
 /** Reads run history straight from its database, so it works with the daemon down. */
-export async function readJobHealth(config: RegistryConfig): Promise<JobHealth[]> {
-  if (config.jobs.length === 0) return [];
+export async function readJobHealth(config: RegistryConfig): Promise<JobsRead> {
+  if (config.jobs.length === 0) return { jobs: [] };
   const byJob = new Map<string, History>();
+  let unreadable: string | undefined;
   // No database yet means no run yet; opening one would create it.
   if (existsSync(runDatabasePath())) {
-    const store = await SqliteRunStore.open(runDatabasePath());
     try {
-      for (const job of config.jobs) {
-        const runs = store.list({ jobId: job.id, limit: HISTORY });
-        byJob.set(job.id, { runs, cycling: cycling(store, runs) });
+      const store = await SqliteRunStore.openReadOnly(runDatabasePath());
+      try {
+        for (const job of config.jobs) {
+          const runs = store.list({ jobId: job.id, limit: HISTORY });
+          byJob.set(job.id, { runs, cycling: cycling(store, runs) });
+        }
+      } finally {
+        store.close();
       }
-    } finally {
-      store.close();
+    } catch (error) {
+      unreadable = sanitizeText(messageOf(error), 500);
     }
   }
   const failed = [...byJob.values()].flatMap(({ runs }) => {
@@ -48,7 +57,27 @@ export async function readJobHealth(config: RegistryConfig): Promise<JobHealth[]
     return last?.errorCode === undefined ? [] : [last.id];
   });
   const reasons = await failureReasons(new Set(failed));
-  return config.jobs.map((job) => jobHealth(job, byJob.get(job.id), reasons, config.accounts));
+  const signsIn = await registriesThatSignIn(config);
+  const jobs = config.jobs.map((job) =>
+    jobHealth(job, byJob.get(job.id), reasons, signsIn, config.paused),
+  );
+  return unreadable === undefined ? { jobs } : { jobs, unreadable };
+}
+
+/** `aireg auth login` refuses a registry whose adapter keeps no sign-in. */
+async function registriesThatSignIn(config: RegistryConfig): Promise<Map<string, string>> {
+  const byAccount = new Map<string, string>();
+  const manifest = await readRootManifest().catch(() => undefined);
+  if (manifest === undefined) return byAccount;
+  for (const account of config.accounts) {
+    try {
+      const resolved = await resolveRegistry(manifest, account.registry, "user");
+      if (resolved.adapter.auth?.login !== undefined) byAccount.set(account.id, account.registry);
+    } catch {
+      // An undeclared registry fails the job on its own; the runs and logs say why.
+    }
+  }
+  return byAccount;
 }
 
 function cycling(store: LockDigests, runs: readonly RunRecord[]): number {
@@ -66,7 +95,8 @@ function jobHealth(
   job: Job,
   history: History | undefined,
   reasons: ReadonlyMap<string, string>,
-  accounts: readonly Account[],
+  signsIn: ReadonlyMap<string, string>,
+  paused: boolean,
   now = Date.now(),
 ): JobHealth {
   const runs = history?.runs ?? [];
@@ -81,16 +111,17 @@ function jobHealth(
       runs: hour.length,
       watch: hour.filter((run) => run.trigger === "watch").length,
       changed: hour.filter((run) => run.counts.changed > 0).length,
-      failed: hour.filter((run) => run.errorCode !== undefined).length,
+      failed: hour.filter((run) => run.errorCode !== undefined && !isInterrupted(run.state)).length,
     },
     failing: failureStreak(runs),
     ...(last === undefined ? {} : { last }),
     ...(reason === undefined ? {} : { reason }),
   };
-  if (!job.schedule.enabled || last === undefined) return health;
+  // Only a job that runs on its own has a problem; the `jobs` check names a pause.
+  if (paused || !job.schedule.enabled || last === undefined) return health;
   const problem = problemOf(health, history?.cycling ?? 0);
   if (problem === undefined) return health;
-  return { ...health, problem, fix: fixFor(problem, job, last, accounts) };
+  return { ...health, problem, fix: fixFor(problem, job, last, signsIn.get(job.account)) };
 }
 
 function problemOf(health: JobHealth, cycling: number): JobProblem | undefined {
@@ -105,12 +136,11 @@ function fixFor(
   problem: JobProblem,
   job: Job,
   last: RunRecord,
-  accounts: readonly Account[],
+  registry: string | undefined,
 ): string {
   const runs = `aireg job runs ${last.id}`;
   if (problem === "busy") return `aireg job runs --job ${shellWord(job.id)}`;
   if (problem !== "failing") return runs;
-  const registry = accounts.find((account) => account.id === job.account)?.registry;
   if (registry !== undefined && SIGN_IN_CODES.has(last.errorCode ?? "")) {
     return `aireg auth login ${shellWord(registry)} && aireg job start ${shellWord(job.id)}`;
   }
@@ -127,8 +157,12 @@ const SAYS: Record<JobProblem, (job: JobHealth) => string> = {
 };
 
 /** One check over every job; the `jobs` list holds the evidence. */
-export function jobsCheck(jobs: readonly JobHealth[], paused: boolean): Check {
+export function jobsCheck({ jobs, unreadable }: JobsRead, paused: boolean): Check {
   if (jobs.length === 0) return { name: "jobs", ok: true, info: true, detail: "none" };
+  // The daemon rebuilds or moves aside history it cannot read; doctor only reports it.
+  if (unreadable !== undefined) {
+    return { name: "jobs", ok: false, detail: `run history cannot be read: ${unreadable}` };
+  }
   if (paused) {
     return {
       name: "jobs",

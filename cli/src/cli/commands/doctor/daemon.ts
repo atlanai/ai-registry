@@ -3,6 +3,7 @@ import { gte } from "#adapter/semver.ts";
 import { plural, sanitizeText } from "#adapter/text.ts";
 import type { Check } from "#cli/commands/doctor/result.ts";
 import type { RegistryConfig } from "#core/config/model.ts";
+import { releaseStamp } from "#core/release/stamp.ts";
 import { VERSION } from "#core/version.ts";
 import { type DaemonProbe, probeDaemon } from "#daemon/process/lifecycle.ts";
 
@@ -48,8 +49,8 @@ function daemonState(probe: DaemonProbe, config: RegistryConfig): Check {
 
 function ready(version: string, start: string): Check {
   if (version === VERSION) return { name: "daemon", ok: true, detail: `${version}, running` };
-  // A daemon that never restarts never runs the fixes an update brought.
-  if (gte(VERSION, version)) {
+  // As `aireg daemon start` decides it, so its fix replaces exactly the daemons flagged here.
+  if (!gte(version, VERSION)) {
     return {
       name: "daemon",
       ok: false,
@@ -57,10 +58,9 @@ function ready(version: string, start: string): Check {
       fix: start,
     };
   }
-  return {
-    name: "daemon",
-    ok: true,
-    detail: `${version} is running, newer than this aireg (${VERSION})`,
-    fix: "aireg self update",
-  };
+  const newer = `${version} is running, newer than this aireg (${VERSION})`;
+  // A build without a release stamp cannot update itself.
+  return releaseStamp() === undefined
+    ? { name: "daemon", ok: true, detail: newer }
+    : { name: "daemon", ok: true, detail: newer, fix: "aireg self update" };
 }

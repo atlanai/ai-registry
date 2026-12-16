@@ -28,8 +28,8 @@ interface LoadedAdapter {
 }
 
 /**
- * `failing` runs back off; `cycling` keeps putting its lock back; `busy` is woken by edits it did
- * not make; `attention` ended on items a person must look at.
+ * `failing` runs back off; `cycling` keeps putting its lock back; `busy` is woken over and over by
+ * edits to its folders, its own included; `attention` ended on items a person must look at.
  */
 export const JOB_PROBLEMS = ["failing", "cycling", "busy", "attention"] as const;
 export type JobProblem = (typeof JOB_PROBLEMS)[number];

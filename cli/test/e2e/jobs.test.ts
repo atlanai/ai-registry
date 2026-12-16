@@ -279,14 +279,53 @@ describe("doctor on background jobs", () => {
     );
   }, 120_000);
 
-  test("says to sign in again when the registry refused the job", async ({ aireg, repo }) => {
-    const { jobId } = await jobWithRuns(aireg, repo, [{ errorCode: "adapter_unauthorized" }]);
+  test("points a refused job at its runs when aireg keeps no sign-in for the registry", async ({
+    aireg,
+    repo,
+  }) => {
+    const { newest } = await jobWithRuns(aireg, repo, [{ errorCode: "adapter_unauthorized" }]);
 
     const found = await doctor(aireg);
     expect(check(found, "jobs")).toMatchObject({
       ok: false,
-      fix: `aireg auth login kit && aireg job start ${jobId}`,
+      fix: `aireg job runs ${newest} && aireg logs --daemon --grep ${newest}`,
     });
+  }, 120_000);
+
+  test("reports run history from another version and leaves it as it is", async ({
+    aireg,
+    repo,
+  }) => {
+    await jobWithRuns(aireg, repo, [{}, {}]);
+    const { DatabaseSync } = await import("node:sqlite");
+    const other = new DatabaseSync(runDatabasePath());
+    other.exec("PRAGMA user_version = 999;");
+    const before = other.prepare("SELECT count(*) AS runs FROM runs").get();
+    other.close();
+
+    const found = await doctor(aireg);
+    expect(check(found, "jobs")).toMatchObject({ ok: false });
+    expect(check(found, "jobs")?.detail).toContain("run history cannot be read");
+    const after = new DatabaseSync(runDatabasePath(), { readOnly: true });
+    try {
+      expect(after.prepare("PRAGMA user_version").get()).toMatchObject({ user_version: 999 });
+      expect(after.prepare("SELECT count(*) AS runs FROM runs").get()).toEqual(before);
+    } finally {
+      after.close();
+    }
+  }, 120_000);
+
+  test("names a pause instead of the problems of jobs that do not run", async ({ aireg, repo }) => {
+    const failed = { errorCode: "adapter_unavailable" };
+    const { jobId } = await jobWithRuns(aireg, repo, [failed, failed]);
+    const paused = await aireg(["job", "pause"]);
+    expect(paused.code, paused.stderr).toBe(0);
+
+    const found = await doctor(aireg);
+    expect(check(found, "jobs")).toMatchObject({ ok: true, fix: "aireg job resume" });
+    const job = found.jobs.find((each) => each.id === jobId);
+    expect(job).toMatchObject({ failing: 2 });
+    expect(job?.problem).toBeUndefined();
   }, 120_000);
 
   test("flags a job whose runs keep putting its lock back", async ({ aireg, repo }) => {

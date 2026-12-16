@@ -320,6 +320,32 @@ export class SqliteRunStore implements RunStore {
     }
   }
 
+  /**
+   * For a reader beside the daemon: never creates, rebuilds or moves the file, so another
+   * version's history is refused rather than dropped.
+   */
+  static async openReadOnly(path: string): Promise<SqliteRunStore> {
+    const { DatabaseSync } = (await import(SQLITE_BUILTIN)) as typeof import("node:sqlite");
+    const database = new DatabaseSync(path, {
+      readOnly: true,
+      allowExtension: false,
+      enableDoubleQuotedStringLiterals: false,
+      timeout: BUSY_TIMEOUT_MS,
+    });
+    try {
+      const version = (database.prepare("PRAGMA user_version").get() as Row).user_version;
+      if (version !== RUN_SCHEMA_VERSION) {
+        throw new AiregError("Run history was written by another aireg version.", {
+          code: ErrorCode.Unavailable,
+        });
+      }
+    } catch (error) {
+      database.close();
+      throw error;
+    }
+    return new SqliteRunStore(database);
+  }
+
   close(): void {
     this.#database.close();
   }
