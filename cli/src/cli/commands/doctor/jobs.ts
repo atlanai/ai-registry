@@ -7,7 +7,13 @@ import type { Job, RegistryConfig } from "#core/config/model.ts";
 import { failureReasons } from "#core/console/runs.ts";
 import { isInterrupted, isTerminal, type RunRecord } from "#core/run/model.ts";
 import { ago, shellWord } from "#core/term/format.ts";
-import { cycles, failureStreak, type LockDigests, QUIET_LOOKBACK, withLockDigests } from "#daemon/runs/failure.ts";
+import {
+  cycles,
+  failureStreak,
+  type LockDigests,
+  QUIET_LOOKBACK,
+  withLockDigests,
+} from "#daemon/runs/failure.ts";
 import { runDatabasePath, SqliteRunStore } from "#daemon/runs/store.ts";
 import { RUN_HISTORY_PER_JOB } from "#daemon/runs/store-schema.ts";
 
@@ -93,7 +99,7 @@ async function registriesThatSignIn(
 function cycling(store: LockDigests, runs: readonly RunRecord[]): number {
   const finished = runs.filter((run) => run.finishedAtMs !== undefined);
   const recent = withLockDigests(store, finished.slice(0, QUIET_LOOKBACK));
-  const latest = recent.find((run) => run.finishedAtMs !== undefined);
+  const [latest] = recent;
   return latest === undefined ? 0 : cycles(recent, latest);
 }
 

@@ -211,19 +211,25 @@ describe("doctor on background jobs", () => {
     aireg: Aireg,
     repo: string,
     runs: readonly PastRun[],
+    before: (jobId: string) => string[][] = () => [],
   ): Promise<{ jobId: string; newest: string; finished: string }> {
     await aireg(["init", "--for", "claude-code"]);
     expect((await aireg(["registry", "add", `file://${repo}`, "--as", "kit"])).code).toBe(0);
     expect((await aireg(["job", "add", "--registry", "kit"])).code).toBe(0);
     const listed = (await aireg(["job", "list", "--json"])).json<{ jobs: { id: string }[] }>();
     const jobId = listed.data?.jobs[0]?.id as string;
+    for (const args of before(jobId)) {
+      const ran = await aireg(args);
+      expect(ran.code, ran.stderr).toBe(0);
+    }
     expect((await aireg(["daemon", "stop"])).code).toBe(0);
 
     const store = await SqliteRunStore.open(runDatabasePath());
     let newest = "";
     let finished = "";
     try {
-      const start = Date.now() - runs.length * 10 - 1_000;
+      // After any run the daemon started before it stopped, so the seeded runs are the newest.
+      const start = Date.now();
       runs.forEach((past, index) => {
         const at = start + index * 10;
         newest = `run_${randomUUID()}`;
@@ -323,9 +329,7 @@ describe("doctor on background jobs", () => {
 
   test("names a pause instead of the problems of jobs that do not run", async ({ aireg, repo }) => {
     const failed = { errorCode: "adapter_unavailable" };
-    const { jobId } = await jobWithRuns(aireg, repo, [failed, failed]);
-    const paused = await aireg(["job", "pause"]);
-    expect(paused.code, paused.stderr).toBe(0);
+    const { jobId } = await jobWithRuns(aireg, repo, [failed, failed], () => [["job", "pause"]]);
 
     const found = await doctor(aireg);
     expect(check(found, "jobs")).toMatchObject({ ok: true, fix: "aireg job resume" });
@@ -367,9 +371,12 @@ describe("doctor on background jobs", () => {
   }, 120_000);
 
   test("names a disabled job and how to switch it back on", async ({ aireg, repo }) => {
-    const { jobId } = await jobWithRuns(aireg, repo, [{ errorCode: "adapter_unavailable" }]);
-    expect((await aireg(["job", "disable", jobId])).code).toBe(0);
-    expect((await aireg(["daemon", "stop"])).code).toBe(0);
+    const { jobId } = await jobWithRuns(
+      aireg,
+      repo,
+      [{ errorCode: "adapter_unavailable" }],
+      (id) => [["job", "disable", id]],
+    );
 
     const found = await doctor(aireg);
     expect(check(found, "jobs")).toMatchObject({ ok: true, fix: `aireg job enable ${jobId}` });
