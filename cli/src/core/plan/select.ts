@@ -15,7 +15,7 @@ import type { Manifest } from "#core/manifest/model.ts";
 import type { Ref } from "#core/ref.ts";
 import { formatRef, isWholeNamespace, isWholeRegistry, refName, relativeTo } from "#core/ref.ts";
 import type { Candidate } from "#core/sync/adopt.ts";
-import { yielding } from "#core/sync/yours.ts";
+import { type Yields, YOURS_IN_USE, yielding } from "#core/sync/yours.ts";
 import type { Carried } from "./carries.ts";
 import type {
   Acquired,
@@ -96,8 +96,6 @@ export interface SelectOptions {
   renames?: ReadonlyMap<string, string>;
   /** Folders of yours in the run's targets, which an artifact a ref does not name gives way to. */
   yours?: readonly Pick<Candidate, "kind" | "name">[] | undefined;
-  /** Installed names whose copy on disk this run takes over, so none gives way. */
-  adopt?: ReadonlySet<string> | undefined;
 }
 
 export interface Selection {
@@ -123,12 +121,12 @@ export function select({
   cliVersion,
   renames = new Map(),
   yours = [],
-  adopt = new Set(),
 }: SelectOptions): Selection {
   const byAlias = new Map(acquired.map((entry) => [entry.alias, entry]));
   const chosen = new Map<string, Selected>();
   const byAddress = new Map<string, Selected>();
-  const yields = yielding(yours, lock);
+  // By address: another ref or a dependency may still install the same artifact.
+  const yielded = new Map<string, Warning>();
   const view: Choosing = {
     locked: lockedNames(lock),
     chosen,
@@ -136,7 +134,7 @@ export function select({
     cliVersion,
     renames,
     trusted: trustedIn(manifest),
-    yields: (kind, name) => !adopt.has(name) && yields(kind, name),
+    yields: yielding(yours, lock),
   };
   const found: Omit<Selection, "selected"> = {
     warnings: [],
@@ -147,6 +145,7 @@ export function select({
   const take = (choice: Choice): void => {
     switch (choice.kind) {
       case "left":
+        if (choice.yielded !== undefined) yielded.set(choice.yielded.at, choice.yielded.warning);
         if (choice.warning !== undefined) found.warnings.push(choice.warning);
         if (choice.incompatible !== undefined) found.incompatible.push(choice.incompatible);
         if (choice.untrusted !== undefined) addUntrusted(found.untrusted, choice.untrusted);
@@ -174,6 +173,7 @@ export function select({
     }
     for (const entry of matched) take(choose(ref, source, entry, view));
   }
+  for (const [at, warning] of yielded) if (!byAddress.has(at)) found.warnings.push(warning);
   return { selected: withoutCoveredMembers(chosen), ...found };
 }
 
@@ -254,11 +254,17 @@ interface Choosing {
   renames: ReadonlyMap<string, string>;
   /** Plugins a manifest entry trusts, by registry and name. */
   trusted: ReadonlySet<string>;
-  yields: (kind: Entry["kind"], name: string) => boolean;
+  yields: Yields;
 }
 
 type Choice =
-  | { kind: "left"; warning?: Warning; incompatible?: Incompatible; untrusted?: Untrusted }
+  | {
+      kind: "left";
+      warning?: Warning;
+      incompatible?: Incompatible;
+      untrusted?: Untrusted;
+      yielded?: { at: string; warning: Warning };
+    }
   | { kind: "clash"; clash: Clash }
   /** Reached already through another address of the manifest's. */
   | { kind: "again"; ref: Ref; reached: Selected }
@@ -304,8 +310,10 @@ function choose(ref: Ref, source: Acquired, entry: Entry, pass: Choosing): Choic
     installedName(entry, ref, source);
   // As sync does; one a ref names is still installed, and the link guard keeps your folder.
   if (ref.name === undefined && pass.yields(entry.kind, name)) {
-    const message = `Did not install ${quoted(name)}: a folder of yours with this name is in use.`;
-    return { kind: "left", warning: { name, message } };
+    const message = `${quoted(name)} is left out: ${YOURS_IN_USE}.`;
+    const hint = "Move your folder and run `aireg update` to install it.";
+    const at = addressKey(ref.registry, entry.path);
+    return { kind: "left", yielded: { at, warning: { name, message, hint } } };
   }
   const existing = chosen.get(name);
   if (existing !== undefined) {

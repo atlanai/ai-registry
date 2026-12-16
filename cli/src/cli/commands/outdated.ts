@@ -21,7 +21,7 @@ import { listedAt } from "#core/plan/acquire/sources.ts";
 import { excluded } from "#core/plan/select.ts";
 import type { Ref } from "#core/ref.ts";
 import { type Scope, scopeFlag, scopeName } from "#core/store/paths.ts";
-import { foldersOfYours, yielding } from "#core/sync/yours.ts";
+import { foldersOfYours, type Yields, yielding } from "#core/sync/yours.ts";
 import type { Targets } from "#core/target/contract.ts";
 import { abbreviate, type Printer, sentence } from "#core/term/printer.ts";
 import { table } from "#core/term/table.ts";
@@ -342,7 +342,7 @@ function additions(
   manifest: Manifest,
   lock: Lock,
   heads: Map<string, Head>,
-  yields: ReturnType<typeof yielding>,
+  yields: Yields,
 ): OutdatedArtifact[] {
   const rows: OutdatedArtifact[] = [];
   for (const [alias, found] of heads) {

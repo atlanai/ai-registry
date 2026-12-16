@@ -106,37 +106,48 @@ describe("a folder of yours where a link would go", () => {
 });
 
 describe("a folder of yours named like an artifact a whole registry brings", () => {
-  const yours = () => join(root, "yours");
-  const run = (args: string[]) => aireg(args, { cwd: yours() });
-  const own = () => join(yours(), ".claude", "skills", "lint");
+  const at = (name: string) => join(root, name);
+  const run = (dir: string, args: string[]) => aireg(args, { cwd: at(dir) });
+  const own = (dir: string) => join(at(dir), ".claude", "skills", "lint");
 
   beforeAll(async () => {
-    await mkdir(own(), { recursive: true });
-    await writeFile(join(own(), "SKILL.md"), "mine\n");
-    await git.init(yours());
-    expect((await run(["init", "-y", "--for", "claude-code"])).code).toBe(0);
-    expect((await run(["registry", "add", market, "--as", "acme"])).code).toBe(0);
+    for (const dir of ["yours", "named"]) {
+      await mkdir(own(dir), { recursive: true });
+      await writeFile(join(own(dir), "SKILL.md"), "mine\n");
+      await git.init(at(dir));
+      expect((await run(dir, ["init", "-y", "--for", "claude-code"])).code).toBe(0);
+      expect((await run(dir, ["registry", "add", market, "--as", "acme"])).code).toBe(0);
+    }
   });
 
-  test("wins, as sync lets it, so install and update leave the name out until it moves", async () => {
-    const added = await run(["add", "acme", "-y"]);
+  test("wins, as in sync, so install and update leave the name out until it moves", async () => {
+    const added = await run("yours", ["add", "acme", "-y"]);
     expect(added.code, added.stderr).toBe(0);
-    expect(added.stderr).toMatch(/Did not install "platform\/lint": a folder of yours with this/);
+    expect(added.stderr).toMatch(/"platform\/lint" is left out: a folder of yours with this name/);
+    expect(added.stderr).toContain("Move your folder and run `aireg update` to install it.");
     for (const again of [
       ["install", "--json"],
       ["update", "-y", "--json"],
     ]) {
-      const ran = await run(again);
+      const ran = await run("yours", again);
       expect(ran.code, ran.stderr).toBe(0);
       expect(JSON.parse(ran.stdout).data).toMatchObject({ changed: 0, installed: [], kept: [] });
     }
-    const outdated = await run(["outdated", "--json"]);
-    expect(outdated.code, outdated.stdout).toBe(0);
-    expect(await readFile(join(own(), "SKILL.md"), "utf8")).toBe("mine\n");
+    const synced = JSON.parse((await run("yours", ["sync", "--dry-run", "--json"])).stdout).data;
+    expect(synced.kept).toEqual([expect.objectContaining({ name: "lint" })]);
+    expect((await run("yours", ["outdated", "--json"])).code).toBe(0);
+    expect(await readFile(join(own("yours"), "SKILL.md"), "utf8")).toBe("mine\n");
 
-    await rm(own(), { recursive: true });
-    expect((await run(["outdated"])).stdout).toMatch(/lint\s+acme\s+new/);
-    const moved = JSON.parse((await run(["update", "-y", "--json"])).stdout).data;
+    await rm(own("yours"), { recursive: true });
+    expect((await run("yours", ["outdated"])).stdout).toMatch(/lint\s+acme\s+new/);
+    const moved = JSON.parse((await run("yours", ["update", "-y", "--json"])).stdout).data;
     expect(moved.installed).toEqual(["platform/lint"]);
+  });
+
+  test("is no reason to warn when you then name the artifact", async () => {
+    expect((await run("named", ["add", "acme", "-y"])).code).toBe(0);
+    const named = await run("named", ["add", "acme/platform/skill/lint", "-y"]);
+    expect(named.code, named.stderr).toBe(0);
+    expect(named.stderr).not.toContain("a folder of yours with this name is in use");
   });
 });

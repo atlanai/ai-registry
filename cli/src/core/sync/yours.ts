@@ -7,6 +7,11 @@ import { type Candidate, candidates } from "./adopt.ts";
 
 type Yours = Pick<Candidate, "kind" | "name">;
 
+/** Why sync, install and update leave out an artifact that gives way. */
+export const YOURS_IN_USE = "a folder of yours with this name is in use";
+
+export type Yields = (kind: ArtifactKind, name: string) => boolean;
+
 /** Every folder of yours in the targets a run reads, found as sync finds them. */
 export async function foldersOfYours(
   roots: Roots,
@@ -14,18 +19,15 @@ export async function foldersOfYours(
   targets: readonly string[],
   lock: Lock,
 ): Promise<Yours[]> {
-  const found = await candidates(roots, targetTable, readTargets(targets, targetTable), lock);
-  return [...found.local, ...found.undeclared];
+  // Asked with nothing published, every folder found comes back as local work.
+  return (await candidates(roots, targetTable, readTargets(targets, targetTable), lock)).local;
 }
 
 /**
  * Whether a registry's artifact gives way to a folder of yours with its name: installing it would
  * add a second copy. A locked row is yours to keep in step, and the link guard keeps the folder anyway.
  */
-export function yielding(
-  yours: readonly Yours[],
-  lock: Pick<Lock, "artifacts">,
-): (kind: ArtifactKind, name: string) => boolean {
+export function yielding(yours: readonly Yours[], lock: Pick<Lock, "artifacts">): Yields {
   const names = new Set(yours.map((item) => `${item.kind}:${item.name}`));
   return (kind, name) =>
     lock.artifacts[name] === undefined && names.has(`${kind}:${bareName(name)}`);
