@@ -1,4 +1,3 @@
-import type { PublishResult } from "#adapter/index.ts";
 import { isLocalPath } from "#adapter/paths.ts";
 import { gather, reachExports } from "#cli/commands/publish/choose.ts";
 import {
@@ -14,15 +13,21 @@ import {
 import { follow } from "#cli/commands/publish/follow.ts";
 import type { Own } from "#cli/commands/publish/options.ts";
 import { edgesOf, opener, planAll } from "#cli/commands/publish/plan.ts";
-import { renderPublish, report } from "#cli/commands/publish/render.ts";
+import {
+  refusalCode,
+  refusalSummary,
+  renderPublish,
+  report,
+} from "#cli/commands/publish/render.ts";
 import type { PublishReport } from "#cli/commands/publish/result.ts";
 import { review } from "#cli/commands/publish/review.ts";
-import { sendTo } from "#cli/commands/publish/send.ts";
+import { sendAll } from "#cli/commands/publish/send.ts";
 import { PUBLISH_COMMAND } from "#cli/commands/publish/spec.ts";
 import { type Parsed, parse } from "#cli/options/parse.ts";
 import { defaultIo } from "#cli/prompt/ask.ts";
 import { interaction, interactive } from "#cli/prompt/interaction.ts";
 import { noteUserScope } from "#cli/render/where.ts";
+import { exitCodeFor } from "#core/errors.ts";
 import type { RegistrySource } from "#core/manifest/model.ts";
 import type { Printer } from "#core/term/printer.ts";
 import { knownRegistries } from "#engine/address/registries.ts";
@@ -37,6 +42,9 @@ export const { run } = defineCommand({
   parse: (argv): Parsed<Own> => parse<Own>(argv, PUBLISH_COMMAND),
   run: publish,
   text: renderPublish,
+  // A refusal keeps what landed in `data` and says what failed in `error`, as one failure would.
+  ok: (result) => result.refused.length === 0,
+  error: refusalSummary,
 });
 
 async function publish(
@@ -132,20 +140,17 @@ async function publish(
     });
     if (sending === undefined) return report(planned, new Map(), outcome);
 
-    const results = new Map<string, PublishResult | undefined>();
     const pushes: string[] = [];
-    for (const alias of new Set(sending.map((entry) => entry.alias))) {
-      const items = sending.filter((entry) => entry.alias === alias).map(({ item }) => item);
-      const sent = await sendTo(printer, step, alias, items, await open(alias), {
-        message: own.message,
-        asked: await asks(alias),
-        checkout: alias === checkout?.registry ? checkout.at : undefined,
-        pushes,
-      });
-      if (sent === "canceled") return canceled(printer);
-      results.set(alias, sent);
-    }
-    const clashed = await follow(context, loaded, common, sending, unpushed(checkout, known));
+    const sent = await sendAll(printer, step, sending, {
+      open,
+      message: own.message,
+      asks,
+      checkout,
+      pushes,
+    });
+    if (sent === "canceled") return canceled(printer);
+    const landed = sending.filter(({ item }) => sent.get(item)?.status !== "refused");
+    const clashed = await follow(context, loaded, common, landed, unpushed(checkout, known));
     // A version someone else already serves makes git reject the push.
     if (!clashed) for (const push of pushes) printer.note("next", push);
     // A registry folder is not your user scope; an installed copy it sent from is.
@@ -155,7 +160,10 @@ async function publish(
     ) {
       noteUserScope(printer, common.scope, context.cwd);
     }
-    return report(planned, results, { ...outcome, dryRun: false });
+    const result = report(planned, sent, { ...outcome, dryRun: false });
+    const code = refusalCode(result);
+    if (code !== undefined) context.exit = exitCodeFor(code);
+    return result;
   } finally {
     await close();
   }

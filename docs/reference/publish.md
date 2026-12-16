@@ -84,17 +84,23 @@ Into a registry folder, an agent goes in as `AGENT.md`. A coding agent's own fil
 With `--json`, `publish` asks no questions and prints each artifact with its old and new version, and where it went:
 
 ```json
-{"ok": true, "data": {"dryRun": false, "artifacts": [{"name": "triage", "kind": "skill", "registry": "acme", "namespace": "engineering", "from": "1.2.0", "version": "1.2.1", "digest": "sha256:9f2c...", "published": true}]}}
+{"ok": true, "data": {"dryRun": false, "artifacts": [{"name": "triage", "kind": "skill", "registry": "acme", "namespace": "engineering", "from": "1.2.0", "version": "1.2.1", "digest": "sha256:9f2c...", "published": true, "status": "published"}], "refused": []}}
 ```
 
-`registry` is the registry's name, or for `--to <folder>`, the registry folder as `--to` gave it. `from` is `null` for a new artifact, and `published` is `false` for one already published or under `--dry-run`. `digest` is the artifact's content identity: its files and dependencies, but not its version. Two runs give the same digest exactly when they would publish the same content.
+`registry` is the registry's name, or for `--to <folder>`, the registry folder as `--to` gave it. `from` is `null` for a new artifact, and `published` is `false` for one already published, one refused, or under `--dry-run`. `status` says what the run did with each artifact: `published`, `unchanged` when the registry already held it, `held` when the registry took it but does not serve it yet, such as while it awaits review, or `refused`. A dry run leaves `status` out. `digest` is the artifact's content identity: its files and dependencies, but not its version. Two runs give the same digest exactly when they would publish the same content.
+
+When a registry refuses some artifacts and takes the rest, `publish` keeps what it took and fails. `ok` is `false`, `data` still lists every artifact, and `refused` names each refusal with its `code`, `message`, `hint`, and the `trace` id when the registry sent one. `error` summarizes the refusals, as for any failure, so a script that reads only `error` still sees why. Without `--json`, `publish` prints each refusal under the artifacts it published:
+
+```json
+{"ok": false, "data": {"dryRun": false, "artifacts": [...], "refused": [{"name": "deploy", "kind": "skill", "registry": "acme", "namespace": "engineering", "version": "0.3.0", "code": "conflict", "message": "The registry refused deploy.", "trace": "4bf92f3577b34da6"}]}, "error": {"code": "conflict", "message": "deploy was not published: The registry refused deploy.", "trace": "4bf92f3577b34da6"}}
+```
 
 When the registry holds the version it would serve back by its status, such as `blocked` or `pending_review`, the artifact also carries `withheld`: that version, its `status`, and the `reason` when the registry gives one. `from` is then that version, so a held-back artifact does not read as new.
 
 ## Exit status
 
 - `0`: published, nothing new to publish, a dry run, or canceled at a question.
-- `1`: the registry isn't declared, a path isn't a skill or an agent or holds a symlink, nothing matches an argument, a skill would fail `aireg registry validate`, or the version is already published.
+- `1`: the registry isn't declared, a path isn't a skill or an agent or holds a symlink, nothing matches an argument, a skill would fail `aireg registry validate`, or the version is already published. A registry refusing some artifacts exits with the status its refusals' code carries, as a single failure with that code would, even when it took the rest.
 - `2`: the registry doesn't accept published work, as a git registry doesn't, `--to` names no namespace or an invalid name, an artifact has nowhere to go, nothing was named without `--yes` and aireg can't ask, `--changed-since` names a commit that isn't in the repository, or a `--to` path isn't inside a registry folder.
 - `3`: the artifact was edited from an older version than the one published since. Install the newer version and redo the edit, or pass `--force`.
 

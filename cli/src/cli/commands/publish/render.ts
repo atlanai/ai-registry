@@ -1,12 +1,15 @@
-import type { PublishResult } from "#adapter/index.ts";
-import type { PublishReport } from "#cli/commands/publish/result.ts";
-import type { Printer } from "#core/term/printer.ts";
+import { plural } from "#adapter/text.ts";
+import type { PublishReport, RefusedArtifact, SendStatus } from "#cli/commands/publish/result.ts";
+import { classifyFailure } from "#cli/render/error.ts";
+import { ErrorCode } from "#core/errors.ts";
+import type { JsonError, Printer } from "#core/term/printer.ts";
 import { changesJson } from "#engine/publish/changes.ts";
 import type { Skipped } from "#engine/publish/exports.ts";
 import type { Destination, Planned } from "#engine/publish/target.ts";
 import { describeSkip, type Sending } from "./review.ts";
+import type { Outcome } from "./send.ts";
 
-interface Outcome {
+interface Run {
   dryRun: boolean;
   /** Absent when each artifact goes where it came from. */
   to: Destination | undefined;
@@ -15,13 +18,16 @@ interface Outcome {
 
 export function report(
   planned: Sending,
-  results: ReadonlyMap<string, PublishResult | undefined>,
-  outcome: Outcome,
+  sent: ReadonlyMap<Planned, Outcome>,
+  run: Run,
 ): PublishReport {
-  const { dryRun, to, skipped } = outcome;
+  const { dryRun, to, skipped } = run;
   const target = to === undefined ? null : { registry: to.registry, namespace: to.namespace };
+  const refused: RefusedArtifact[] = [];
   const artifacts = planned.map(({ alias, item }) => {
-    const result = results.get(alias);
+    const done = sent.get(item);
+    if (done?.status === "refused") refused.push(refusedOf(alias, item, done.error));
+    const status = statusOf(item, done, dryRun);
     // `digest` leaves out the version, so two dry runs agree exactly when the content does.
     return {
       name: item.work.name,
@@ -32,14 +38,71 @@ export function report(
       version: item.version,
       digest: item.input.contentId,
       belowLatest: item.belowLatest,
-      published: !item.same && results.has(alias) && result?.unchanged !== true,
+      published: status === "published" || status === "held",
+      ...(status === undefined ? {} : { status }),
       dependsOn: (item.input.relationships ?? []).map(({ to }) => ({ to })),
       ...withheldOf(item),
       ...filesOf(item),
       ...changesJson(item.changes),
     };
   });
-  return { dryRun, target, artifacts, skipped: [...skipped] };
+  return { dryRun, target, artifacts, skipped: [...skipped], refused };
+}
+
+/** An artifact already at this version was not sent, and stays as it was. */
+function statusOf(
+  item: Planned,
+  done: Outcome | undefined,
+  dryRun: boolean,
+): SendStatus | undefined {
+  if (dryRun) return undefined;
+  return done?.status ?? (item.same ? "unchanged" : undefined);
+}
+
+function refusedOf(alias: string, item: Planned, error: Error): RefusedArtifact {
+  const { code, message, hint, adapter, trace } = classifyFailure(error);
+  return {
+    name: item.work.name,
+    kind: item.work.kind,
+    registry: alias,
+    namespace: item.namespace,
+    version: item.version,
+    code,
+    message,
+    ...(hint === undefined ? {} : { hint }),
+    ...(adapter === undefined ? {} : { adapter }),
+    ...(trace === undefined ? {} : { trace }),
+  };
+}
+
+/** The code a refused publish exits with: the refusals' own when they share one. */
+export function refusalCode(result: PublishReport): ErrorCode | undefined {
+  const [first] = result.refused;
+  if (first === undefined) return undefined;
+  return result.refused.every((each) => each.code === first.code) ? first.code : ErrorCode.Error;
+}
+
+/** The `error` a refused publish reports beside its data: one refusal as it is, several counted. */
+export function refusalSummary(result: PublishReport): JsonError | undefined {
+  const [first, ...more] = result.refused;
+  const code = refusalCode(result);
+  if (first === undefined || code === undefined) return undefined;
+  const { message, hint, adapter, trace } = first;
+  if (more.length === 0) {
+    return {
+      code,
+      message: `${first.name} was not published: ${message}`,
+      ...(hint === undefined ? {} : { hint }),
+      ...(adapter === undefined ? {} : { adapter }),
+      ...(trace === undefined ? {} : { trace }),
+    };
+  }
+  const sent = result.artifacts.filter((each) => each.status !== undefined).length;
+  const names = result.refused.map((each) => each.name).join(", ");
+  return {
+    code,
+    message: `${plural(result.refused.length, "artifact")} of ${sent} were not published: ${names}.`,
+  };
 }
 
 /** Tells a held-back version apart from a missing one. */
