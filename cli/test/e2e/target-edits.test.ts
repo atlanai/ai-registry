@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { beforeAll, describe, expect } from "vitest";
 import { registry } from "#test/kit/builders/registry.ts";
 import { type Aireg, type Git, fileTest as test } from "#test/kit/fixtures.ts";
-import { lockPath } from "#test/kit/scope.ts";
+import { lockPath, manifestPath } from "#test/kit/scope.ts";
 
 let aireg: Aireg;
 let git: Git;
@@ -146,11 +146,22 @@ describe("a folder of yours named like an artifact a whole registry brings", () 
     expect(moved.installed).toEqual(["platform/lint"]);
   });
 
-  test("is no reason to warn when you then name the artifact", async () => {
+  test("is no reason to warn once you name the artifact, and its lock row then keeps it", async () => {
     expect((await run("named", ["add", "acme", "-y"])).code).toBe(0);
     const named = await run("named", ["add", "acme/platform/skill/lint", "-y"]);
     expect(named.code, named.stderr).toBe(0);
     expect(named.stderr).not.toContain(YOURS);
+
+    // With the ref gone the lock row stays, so update keeps it rather than give way.
+    const manifest = await readFile(manifestPath(at("named")), "utf8");
+    const whole = manifest.split("\n").filter((line) => !line.includes("skill/lint"));
+    expect(whole.length).toBeLessThan(manifest.split("\n").length);
+    await writeFile(manifestPath(at("named")), whole.join("\n"));
+    const updated = await run("named", ["update", "-y", "--json"]);
+    expect(updated.code, updated.stderr).toBe(0);
+    expect(JSON.parse(updated.stdout).data).toMatchObject({ changed: 0 });
+    expect(updated.stderr).not.toContain(YOURS);
+    expect(await readFile(lockPath(at("named")), "utf8")).toMatch(/^ {2}platform\/lint:/m);
   });
 
   test("still installs one a dependency needs, under the name the whole registry gives it", async () => {
