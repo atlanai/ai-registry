@@ -5,14 +5,14 @@
     "name": "aireg-add",
     "namespace": "aireg",
     "version": "0.1.4",
-    "description": "Connect a registry and install, inspect, update or remove its skills and agents in a project or user scope. Use when managing registry installs, checking versions or provenance, diagnosing missing, edited or blocked copies in coding agents, or finding out why background sync stopped, keeps running, or runs an old daemon.",
-    "digest": "sha256:6a8f74d331b12f1de1348881020302769f53127e143a1c6f222b82629dba804d"
+    "description": "Connect a registry and install, inspect, update or remove its skills and agents in a project or user scope. Use when managing registry installs, checking versions or provenance, diagnosing missing, edited or blocked copies in coding agents, or finding out why background sync stopped, keeps running, or runs a daemon on another version.",
+    "digest": "sha256:579d74db9e83e812fcfb478533ef8c5e858dcdc8342b6a06579dee46ba43183a"
   },
   "files": [
     {
       "path": "SKILL.md",
-      "digest": "sha256:d7fbe85d01cb660554053fc73fc1822a177ac4a3f793b54cef8c1f60199efec6",
-      "size": 12413,
+      "digest": "sha256:11a30855659b9d59bc17a28b70105c2321083ea412b80cf748ccb39c7ba2cd44",
+      "size": 12697,
       "media_type": "text/markdown",
       "urls": [
         "SKILL.md"
@@ -21,7 +21,7 @@
   ],
   "spec": {
     "name": "aireg-add",
-    "description": "Connect a registry and install, inspect, update or remove its skills and agents in a project or user scope. Use when managing registry installs, checking versions or provenance, diagnosing missing, edited or blocked copies in coding agents, or finding out why background sync stopped, keeps running, or runs an old daemon.",
+    "description": "Connect a registry and install, inspect, update or remove its skills and agents in a project or user scope. Use when managing registry installs, checking versions or provenance, diagnosing missing, edited or blocked copies in coding agents, or finding out why background sync stopped, keeps running, or runs a daemon on another version.",
     "compatibility": "Needs the aireg CLI and git, on macOS, Linux or Windows.",
     "license": "Apache-2.0"
   }

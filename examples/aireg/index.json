@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "generated_at": "2026-12-16T10:04:36.660Z",
+  "generated_at": "2026-12-16T10:09:54.924Z",
   "entries": [
     {
       "namespace": "aireg",
@@ -34,9 +34,9 @@
       "kind": "skill",
       "name": "aireg-add",
       "latest": "0.1.4",
-      "digest": "sha256:6a8f74d331b12f1de1348881020302769f53127e143a1c6f222b82629dba804d",
+      "digest": "sha256:579d74db9e83e812fcfb478533ef8c5e858dcdc8342b6a06579dee46ba43183a",
       "status": "active",
-      "description": "Connect a registry and install, inspect, update or remove its skills and agents in a project or user scope. Use when managing registry installs, checking versions or provenance, diagnosing missing, edited or blocked copies in coding agents, or finding out why background sync stopped, keeps running, or runs an old daemon."
+      "description": "Connect a registry and install, inspect, update or remove its skills and agents in a project or user scope. Use when managing registry installs, checking versions or provenance, diagnosing missing, edited or blocked copies in coding agents, or finding out why background sync stopped, keeps running, or runs a daemon on another version."
     },
     {
       "namespace": "aireg",
