@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { beforeAll, describe, expect } from "vitest";
 import { registry } from "#test/kit/builders/registry.ts";
 import { type Aireg, type Git, fileTest as test } from "#test/kit/fixtures.ts";
+import { lockPath } from "#test/kit/scope.ts";
 
 let aireg: Aireg;
 let git: Git;
@@ -106,6 +107,7 @@ describe("a folder of yours where a link would go", () => {
 });
 
 describe("a folder of yours named like an artifact a whole registry brings", () => {
+  const YOURS = "a folder of yours with this name is in use";
   const at = (name: string) => join(root, name);
   const run = (dir: string, args: string[]) => aireg(args, { cwd: at(dir) });
   const own = (dir: string) => join(at(dir), ".claude", "skills", "lint");
@@ -148,7 +150,25 @@ describe("a folder of yours named like an artifact a whole registry brings", () 
     expect((await run("named", ["add", "acme", "-y"])).code).toBe(0);
     const named = await run("named", ["add", "acme/platform/skill/lint", "-y"]);
     expect(named.code, named.stderr).toBe(0);
-    expect(named.stderr).not.toContain("a folder of yours with this name is in use");
+    expect(named.stderr).not.toContain(YOURS);
+  });
+
+  test("still installs one a dependency needs, under the name the whole registry gives it", async () => {
+    const kit = join(root, "kit");
+    const built = registry(kit, { name: "kit", slug: "kit" });
+    built.skill("tools/lint@1.0.0", { body: "lint\n" });
+    built.skill("tools/fmt@1.0.0", { body: "fmt\n", dependsOn: ["tools/skill/lint@1.0.0"] });
+    await built.write();
+    await mkdir(own("needed"), { recursive: true });
+    await writeFile(join(own("needed"), "SKILL.md"), "mine\n");
+    await git.init(at("needed"));
+    expect((await run("needed", ["init", "-y", "--for", "claude-code"])).code).toBe(0);
+    expect((await run("needed", ["registry", "add", kit, "--as", "kit"])).code).toBe(0);
+    const added = await run("needed", ["add", "kit", "-y"]);
+    expect(added.code, added.stderr).toBe(0);
+    expect(added.stderr).not.toContain(YOURS);
+    const lock = await readFile(lockPath(at("needed")), "utf8");
+    expect(lock).toMatch(/^ {2}tools\/lint:/m);
   });
 
   test("names your user scope in the hint there", async ({ home }) => {

@@ -16,7 +16,7 @@ aireg update [<name> | <registry>]... [-g] [--for <target>,...] [--frozen] [--co
 
 An artifact pinned to a version, such as `acme/engineering/pr-review@1.2.0`, stays at that version, with a warning. Move the pin with `aireg add acme/engineering/pr-review@<version>`, or remove it with `aireg add acme/engineering/pr-review`. A dependency stays at the version the artifacts that need it name, and moves when they do.
 
-When the manifest takes a whole namespace, `update` also installs the artifacts the namespace has published since.
+When the manifest takes a whole namespace, `update` also installs the artifacts the namespace has published since, except one a folder of yours with the same name holds back, as [`install`](install.md) describes.
 
 An installed artifact that its registry no longer lists stays installed: `update` takes everything else, then fails, naming it and the `aireg remove <name>` that takes it out. When the registry's adapter says it read the whole listing, `update` removes it instead, as [`install`](install.md) describes.
 

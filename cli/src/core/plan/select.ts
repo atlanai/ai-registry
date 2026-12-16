@@ -138,6 +138,7 @@ export function select({
     renames,
     trusted: trustedIn(manifest),
     yields: yielding(yours, lock),
+    yielded,
     flag: scope === undefined ? "" : scopeFlag(scope),
   };
   const found: Omit<Selection, "selected"> = {
@@ -259,6 +260,8 @@ interface Choosing {
   /** Plugins a manifest entry trusts, by registry and name. */
   trusted: ReadonlySet<string>;
   yields: Yields;
+  /** By address, the artifacts that gave way and the name each would have taken. */
+  yielded: ReadonlyMap<string, Warning>;
   /** What the hint for a left-out artifact adds to name its scope. */
   flag: string;
 }
@@ -305,7 +308,8 @@ function choose(ref: Ref, source: Acquired, entry: Entry, pass: Choosing): Choic
 
   // Two addresses can reach one artifact, a namespace and a pin inside it, and
   // it installs once, under whichever the manifest wrote first.
-  const reached = byAddress.get(addressKey(ref.registry, entry.path));
+  const at = addressKey(ref.registry, entry.path);
+  const reached = byAddress.get(at);
   if (reached !== undefined) return { kind: "again", ref, reached };
   const held = locked.get(ref.registry);
   const lockedName = held?.get(placement.id) ?? held?.get(`\u0000${entry.path}`);
@@ -313,12 +317,13 @@ function choose(ref: Ref, source: Acquired, entry: Entry, pass: Choosing): Choic
     ref.localName ??
     renames.get(addressOf(entry, ref.registry)) ??
     lockedName ??
+    // A dependency installs one that gave way under the name it would have taken.
+    pass.yielded.get(at)?.name ??
     installedName(entry, ref, source);
   // As sync does; one a ref names is still installed, and the link guard keeps your folder.
   if (ref.name === undefined && pass.yields(entry.kind, name)) {
     const message = `${quoted(name)} is left out: ${YOURS_IN_USE}.`;
     const hint = `Move your folder and run \`aireg update${pass.flag}\` to install it.`;
-    const at = addressKey(ref.registry, entry.path);
     return { kind: "left", yielded: { at, warning: { name, message, hint } } };
   }
   const existing = chosen.get(name);
