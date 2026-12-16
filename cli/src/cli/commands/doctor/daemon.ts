@@ -7,6 +7,8 @@ import { releaseStamp } from "#core/release/stamp.ts";
 import { VERSION } from "#core/version.ts";
 import { type DaemonProbe, probeDaemon } from "#daemon/process/lifecycle.ts";
 
+export const DAEMON_START = "aireg daemon start";
+
 /** Asks the daemon its version and never starts one, unlike every job command. */
 export async function daemonCheck(config: RegistryConfig): Promise<Check> {
   let probe: DaemonProbe;
@@ -19,7 +21,7 @@ export async function daemonCheck(config: RegistryConfig): Promise<Check> {
 }
 
 function daemonState(probe: DaemonProbe, config: RegistryConfig): Check {
-  const start = "aireg daemon start";
+  const start = DAEMON_START;
   const scheduled = config.paused ? 0 : config.jobs.filter((job) => job.schedule.enabled).length;
   switch (probe.status) {
     case "down":

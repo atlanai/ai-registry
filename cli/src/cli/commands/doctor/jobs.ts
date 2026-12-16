@@ -155,13 +155,13 @@ function fixFor(
   last: RunRecord,
   registry: string | undefined,
 ): string {
-  const runs = `aireg job runs ${last.id}`;
+  const runs = `aireg job runs ${shellWord(last.id)}`;
   if (problem === "busy") return `aireg job runs --job ${shellWord(job.id)}`;
   if (problem !== "failing") return runs;
   if (registry !== undefined && SIGN_IN_CODES.has(last.errorCode ?? "")) {
     return `aireg auth login ${shellWord(registry)} && aireg job start ${shellWord(job.id)}`;
   }
-  return `${runs} && aireg logs --daemon --grep ${last.id}`;
+  return `${runs} && aireg logs --daemon --grep ${shellWord(last.id)}`;
 }
 
 const SAYS: Record<JobProblem, (job: JobHealth) => string> = {
