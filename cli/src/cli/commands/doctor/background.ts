@@ -7,45 +7,61 @@ import { readConfig } from "#core/config/repository.ts";
 import { logPath } from "#core/log/sink.ts";
 import { toolHome } from "#core/store/paths.ts";
 
-interface Found {
+export interface Background {
   checks: Check[];
   jobs: JobHealth[];
+  /** False while the daemon runs a version `aireg daemon start` would leave alone. */
+  settleable: boolean;
 }
 
 /** The daemon, the jobs it runs and where it logs. */
-export async function background(): Promise<Found> {
+export async function background(): Promise<Background> {
   const config = await readConfig();
   const read = await readJobHealth(config);
+  const daemon = await daemonCheck(config);
   const checks: Check[] = [
-    await daemonCheck(config),
+    daemon,
     jobsCheck(read, config.paused),
     { name: "logs", ok: true, info: true, detail: underHome(dirname(logPath(toolHome()))) },
   ];
-  return { checks, jobs: read.jobs };
+  return { checks, jobs: read.jobs, settleable: daemon.ok || daemon.fix === DAEMON_START };
 }
 
-// Every other aireg command can start the daemon, or replace one on another version.
-const LEAVES_DAEMON = ["aireg logs", "aireg doctor", "aireg daemon status", "aireg self update"];
+// Every other aireg command can start the daemon or replace it; `self update` only with the
+// latest release, which is what a newer daemon needs.
+const LEAVES_DAEMON = ["aireg logs", "aireg self update"];
 
-/** Until `aireg daemon start` can settle the daemon, offer only fixes that leave it alone. */
-export function heldWhileUnsettled({ checks, jobs }: Found): Found {
-  const daemon = checks.find((check) => check.name === "daemon");
-  if (daemon === undefined || daemon.ok || daemon.fix === DAEMON_START) return { checks, jobs };
+/**
+ * Until `aireg daemon start` can settle the daemon, offer no fix that would replace it. Doctor's
+ * own fixes keep their safe parts; any other fix is kept whole or dropped.
+ */
+export function heldWhileUnsettled(
+  { checks, jobs, settleable }: Background,
+  others: readonly Check[],
+): { checks: Check[]; jobs: JobHealth[] } {
+  if (settleable) return { checks: [...others, ...checks], jobs };
   return {
-    checks: checks.map((check) => withFix(check, leavingDaemon(check.fix))),
-    jobs: jobs.map((job) => withFix(job, leavingDaemon(job.fix))),
+    checks: [
+      ...others.map((check) => withFix(check, wholeIfSafe(check.fix))),
+      ...checks.map((check) => withFix(check, safeParts(check.fix))),
+    ],
+    jobs: jobs.map((job) => withFix(job, safeParts(job.fix))),
   };
 }
 
-function leavingDaemon(fix: string | undefined): string | undefined {
-  const kept = fix
-    ?.split(" && ")
-    .filter(
-      (part) =>
-        !part.startsWith("aireg ") ||
-        LEAVES_DAEMON.some((safe) => part === safe || part.startsWith(`${safe} `)),
-    );
+const safe = (part: string) =>
+  !part.startsWith("aireg ") ||
+  LEAVES_DAEMON.some((command) => part === command || part.startsWith(`${command} `));
+
+function safeParts(fix: string | undefined): string | undefined {
+  const kept = fix?.split(" && ").filter(safe);
   return kept === undefined || kept.length === 0 ? undefined : kept.join(" && ");
+}
+
+// Another's fix may hold an aireg command inside quotes, so it is kept only if it names none else.
+function wholeIfSafe(fix: string | undefined): string | undefined {
+  if (fix === undefined) return undefined;
+  return /\baireg\s/.test(fix.replace(/^aireg (logs|self update)\b/, "")) ? undefined : fix;
 }
 
 function withFix<T extends { fix?: string }>(item: T, fix: string | undefined): T {

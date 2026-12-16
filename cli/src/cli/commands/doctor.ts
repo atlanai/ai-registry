@@ -48,10 +48,7 @@ export const { run } = defineCommand({
   async run(_options, context): Promise<Found> {
     const found = await loadAdapters();
     const running = await background();
-    const { checks, jobs } = heldWhileUnsettled({
-      checks: [...(await checksFor(context.cwd, found)), ...running.checks],
-      jobs: running.jobs,
-    });
+    const { checks, jobs } = heldWhileUnsettled(running, await checksFor(context.cwd, found));
     const adapters = found.loaded.map((adapter) => ({
       id: adapter.id,
       displayName: adapter.displayName,
@@ -116,7 +113,6 @@ async function checksFor(
   ];
 }
 
-/** What keeps registries current after the command that set them up has exited. */
 async function canLink(): Promise<Check> {
   const dir = await mkdtemp(join(tmpdir(), `${NAME}-doctor-`));
   try {

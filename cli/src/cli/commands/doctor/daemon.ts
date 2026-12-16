@@ -6,6 +6,7 @@ import type { RegistryConfig } from "#core/config/model.ts";
 import { releaseStamp } from "#core/release/stamp.ts";
 import { VERSION } from "#core/version.ts";
 import { type DaemonProbe, probeDaemon } from "#daemon/process/lifecycle.ts";
+import { liveDaemonPid } from "#daemon/process/pid-file.ts";
 
 export const DAEMON_START = "aireg daemon start";
 
@@ -17,10 +18,28 @@ export async function daemonCheck(config: RegistryConfig): Promise<Check> {
   } catch (error) {
     return { name: "daemon", ok: false, detail: sanitizeText(messageOf(error), 500) };
   }
+  if (probe.status === "foreign") return await unanswered();
   return daemonState(probe, config);
 }
 
-function daemonState(probe: DaemonProbe, config: RegistryConfig): Check {
+/** This home's own daemon, too busy to answer in time, is not another program. */
+async function unanswered(): Promise<Check> {
+  const pid = await liveDaemonPid().catch(() => undefined);
+  if (pid === undefined) {
+    return { name: "daemon", ok: false, detail: "another program answers at its socket" };
+  }
+  return {
+    name: "daemon",
+    ok: false,
+    detail: `running (pid ${pid}) but did not answer in time, so it may be busy`,
+    fix: "aireg logs --daemon --since 1h --level warn --tail 100",
+  };
+}
+
+function daemonState(
+  probe: Exclude<DaemonProbe, { status: "foreign" }>,
+  config: RegistryConfig,
+): Check {
   const scheduled = config.paused ? 0 : config.jobs.filter((job) => job.schedule.enabled).length;
   switch (probe.status) {
     case "down":
@@ -41,8 +60,6 @@ function daemonState(probe: DaemonProbe, config: RegistryConfig): Check {
         detail: `an older daemon (pid ${probe.pid}) is running`,
         fix: DAEMON_START,
       };
-    case "foreign":
-      return { name: "daemon", ok: false, detail: "another program answers at its socket" };
     case "ready":
       return ready(probe.version);
   }
