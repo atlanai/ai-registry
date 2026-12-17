@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { advertisedCapabilities } from "#adapter/contract.ts";
 import { gte } from "#adapter/semver.ts";
 import { plural, sanitizeText } from "#adapter/text.ts";
+import { background, heldWhileUnsettled } from "#cli/commands/doctor/background.ts";
 import type { Check, DoctorResult } from "#cli/commands/doctor/result.ts";
 import { DOCTOR_COMMAND } from "#cli/commands/doctor/spec.ts";
 import {
@@ -46,19 +47,21 @@ export const { run } = defineCommand({
   },
   async run(_options, context): Promise<Found> {
     const found = await loadAdapters();
-    const checks = await checksFor(context.cwd, found);
+    const running = await background();
+    const { checks, jobs } = heldWhileUnsettled(running, await checksFor(context.cwd, found));
     const adapters = found.loaded.map((adapter) => ({
       id: adapter.id,
       displayName: adapter.displayName,
       capabilities: advertisedCapabilities(adapter.capabilities),
     }));
     if (fatal(checks)) context.exit = ExitCode.Error;
-    return { checks, adapters };
+    return { checks, adapters, jobs };
   },
-  data: ({ checks, adapters }): DoctorResult => ({
+  data: ({ checks, adapters, jobs }): DoctorResult => ({
     problems: checks.filter((check) => !check.ok).length,
     checks,
     adapters,
+    jobs,
   }),
   // Only what stops aireg running fails the envelope; `problems` counts every failed check.
   ok: ({ checks }) => !fatal(checks),

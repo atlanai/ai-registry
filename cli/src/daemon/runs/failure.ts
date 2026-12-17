@@ -166,7 +166,7 @@ export function isFailing(recent: readonly RunRecord[]): boolean {
   return failureStreak(recent) > 0;
 }
 
-function failureStreak(recent: readonly RunRecord[]): number {
+export function failureStreak(recent: readonly RunRecord[]): number {
   let streak = 0;
   for (const run of recent) {
     if (run.finishedAtMs === undefined) continue;
@@ -198,7 +198,7 @@ function repeats(recent: readonly RunRecord[], latest: RunRecord): number {
  * Runs in a row whose changes moved the job's lock back to a state it held a few runs before.
  * Each changed something, but the job is going round rather than getting anywhere.
  */
-function cycles(recent: readonly PastRun[], latest: PastRun): number {
+export function cycles(recent: readonly PastRun[], latest: PastRun): number {
   if (latest.lockDigest === undefined) return 0;
   // An edited job is a new question; an interrupted run recorded nothing.
   const runs = recent.filter(

@@ -372,6 +372,8 @@ export interface Readiness {
   ok: boolean;
   /** What was found, or what to do about it. */
   detail: string;
+  /** A command that fixes it, which `aireg doctor` prints; several joined with ` && `. */
+  fix?: string;
 }
 
 /** Write it with `defineAdapter`. */

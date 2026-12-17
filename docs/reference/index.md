@@ -78,7 +78,7 @@ aireg add <registry>/<namespace>[/<name>[@<version>]] [options]
 | Command | Description |
 |---|---|
 | [`aireg config`](config.md) | Read and write aireg's own settings. |
-| [`aireg doctor`](doctor.md) | Check that this machine can install artifacts. |
+| [`aireg doctor`](doctor.md) | Check that this machine can install artifacts and keep them current. |
 | [`aireg unlock`](unlock.md) | Show or clear a stuck write lock. |
 | [`aireg backup`](backup.md) | See or restore files of yours that aireg moved aside. |
 | [`aireg logs`](logs.md) | Read aireg's diagnostic logs. |
