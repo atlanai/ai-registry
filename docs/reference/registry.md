@@ -21,7 +21,7 @@ aireg registry validate [<folder>] [--base <ref>]
 
 The first four actions manage the registries a project or your user scope installs from. Each is declared once under a short name, which [`aireg add`](add.md) and the other commands use from then on. Declarations are written to the `manifest.yml` of the project, or of your user scope with `-g`.
 
-The last three actions work on a registry you publish: a folder, usually a git repository, laid out as the [file spec](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md) describes.
+The last three actions work on a registry you publish: a folder, usually a git repository, laid out as the [file spec](../../spec/file-spec.md) describes.
 
 ### Addresses
 
