@@ -19,6 +19,7 @@ import {
   type SyncItem,
 } from "#core/sync/model.ts";
 import { operation, type SyncOperation, type SyncPolicy } from "#core/sync/policy.ts";
+import { YOURS_IN_USE } from "#core/sync/yours.ts";
 import type { Loaded } from "#engine/scope/load.ts";
 import { shadowedByYours } from "./claim.ts";
 import { type OriginOutcome, surveyOrigins } from "./origins.ts";
@@ -131,7 +132,7 @@ export function classify(input: ClassifyInput): Classified {
         kind: item.kind,
         disposition: item.disposition,
         operation: "ignore",
-        detail: "a folder of yours with this name is in use",
+        detail: YOURS_IN_USE,
       });
       continue;
     }

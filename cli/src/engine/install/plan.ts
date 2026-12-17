@@ -15,6 +15,7 @@ import type { Acquired, Plan } from "#core/plan/model.ts";
 import { recordOf } from "#core/plan/model.ts";
 import { wrappedInLock, wrapsNamespaces } from "#core/plan/namespaces.ts";
 import { survey } from "#core/plan/survey.ts";
+import { foldersOfYours } from "#core/sync/yours.ts";
 import type { Printer } from "#core/term/printer.ts";
 import { VERSION } from "#core/version.ts";
 import type { CommonOptions } from "#engine/options.ts";
@@ -84,6 +85,7 @@ export async function plan({
     });
   const acquired = await open((request.aliases ?? aliases).filter((alias) => !settled.has(alias)));
   try {
+    const yours = await foldersOfYours(roots, targetTable, targets, lock);
     await runPipelineHooks("prePlan", { targets, aliases });
     const planFrom = (sources: readonly Acquired[]) =>
       build(manifest, lock, sources, state, {
@@ -96,6 +98,7 @@ export async function plan({
         refresh: request.refresh === true,
         cliVersion: VERSION,
         nameCollision,
+        yours,
         ...(request.aliases === undefined ? {} : { opened: request.aliases }),
         ...(request.discard === undefined ? {} : { discard: request.discard }),
         ...(request.adopt === undefined ? {} : { adopt: request.adopt }),

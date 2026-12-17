@@ -14,6 +14,8 @@ import type { Lock } from "#core/lock.ts";
 import type { Manifest } from "#core/manifest/model.ts";
 import type { Ref } from "#core/ref.ts";
 import { formatRef, isWholeNamespace, isWholeRegistry, refName, relativeTo } from "#core/ref.ts";
+import { type Scope, scopeFlag } from "#core/store/paths.ts";
+import { type Yields, YOURS_IN_USE, type Yours, yielding } from "#core/sync/yours.ts";
 import type { Carried } from "./carries.ts";
 import type {
   Acquired,
@@ -92,6 +94,10 @@ export interface SelectOptions {
   cliVersion?: string | undefined;
   /** By registry address, the name an artifact takes because another holds its own. */
   renames?: ReadonlyMap<string, string>;
+  /** Folders of yours in the run's targets, which an artifact a ref does not name gives way to. */
+  yours?: readonly Yours[] | undefined;
+  /** The scope the hint for a left-out artifact names; the project's when absent. */
+  scope?: Scope | undefined;
 }
 
 export interface Selection {
@@ -116,10 +122,14 @@ export function select({
   acquired,
   cliVersion,
   renames = new Map(),
+  yours = [],
+  scope,
 }: SelectOptions): Selection {
   const byAlias = new Map(acquired.map((entry) => [entry.alias, entry]));
   const chosen = new Map<string, Selected>();
   const byAddress = new Map<string, Selected>();
+  // By address: another ref or a dependency may still install the same artifact.
+  const yielded = new Map<string, Warning>();
   const view: Choosing = {
     locked: lockedNames(lock),
     chosen,
@@ -127,6 +137,9 @@ export function select({
     cliVersion,
     renames,
     trusted: trustedIn(manifest),
+    yields: yielding(yours, lock),
+    yielded,
+    flag: scope === undefined ? "" : scopeFlag(scope),
   };
   const found: Omit<Selection, "selected"> = {
     warnings: [],
@@ -137,6 +150,7 @@ export function select({
   const take = (choice: Choice): void => {
     switch (choice.kind) {
       case "left":
+        if (choice.yielded !== undefined) yielded.set(choice.yielded.at, choice.yielded.warning);
         if (choice.warning !== undefined) found.warnings.push(choice.warning);
         if (choice.incompatible !== undefined) found.incompatible.push(choice.incompatible);
         if (choice.untrusted !== undefined) addUntrusted(found.untrusted, choice.untrusted);
@@ -164,6 +178,7 @@ export function select({
     }
     for (const entry of matched) take(choose(ref, source, entry, view));
   }
+  for (const [at, warning] of yielded) if (!byAddress.has(at)) found.warnings.push(warning);
   return { selected: withoutCoveredMembers(chosen), ...found };
 }
 
@@ -244,10 +259,21 @@ interface Choosing {
   renames: ReadonlyMap<string, string>;
   /** Plugins a manifest entry trusts, by registry and name. */
   trusted: ReadonlySet<string>;
+  yields: Yields;
+  /** By address, the artifacts that gave way and the name each would have taken. */
+  yielded: ReadonlyMap<string, Warning>;
+  /** What the hint for a left-out artifact adds to name its scope. */
+  flag: string;
 }
 
 type Choice =
-  | { kind: "left"; warning?: Warning; incompatible?: Incompatible; untrusted?: Untrusted }
+  | {
+      kind: "left";
+      warning?: Warning;
+      incompatible?: Incompatible;
+      untrusted?: Untrusted;
+      yielded?: { at: string; warning: Warning };
+    }
   | { kind: "clash"; clash: Clash }
   /** Reached already through another address of the manifest's. */
   | { kind: "again"; ref: Ref; reached: Selected }
@@ -282,7 +308,8 @@ function choose(ref: Ref, source: Acquired, entry: Entry, pass: Choosing): Choic
 
   // Two addresses can reach one artifact, a namespace and a pin inside it, and
   // it installs once, under whichever the manifest wrote first.
-  const reached = byAddress.get(addressKey(ref.registry, entry.path));
+  const at = addressKey(ref.registry, entry.path);
+  const reached = byAddress.get(at);
   if (reached !== undefined) return { kind: "again", ref, reached };
   const held = locked.get(ref.registry);
   const lockedName = held?.get(placement.id) ?? held?.get(`\u0000${entry.path}`);
@@ -290,7 +317,15 @@ function choose(ref: Ref, source: Acquired, entry: Entry, pass: Choosing): Choic
     ref.localName ??
     renames.get(addressOf(entry, ref.registry)) ??
     lockedName ??
+    // A dependency installs one that gave way under the name it would have taken.
+    pass.yielded.get(at)?.name ??
     installedName(entry, ref, source);
+  // As sync does; one a ref names is still installed, and the link guard keeps your folder.
+  if (ref.name === undefined && pass.yields(entry.kind, name)) {
+    const message = `${quoted(name)} is left out: ${YOURS_IN_USE}.`;
+    const hint = `Move your folder and run \`aireg update${pass.flag}\` to install it.`;
+    return { kind: "left", yielded: { at, warning: { name, message, hint } } };
+  }
   const existing = chosen.get(name);
   if (existing !== undefined) {
     const kept = addressOf({ ...existing, name: existing.upstreamName }, existing.source);

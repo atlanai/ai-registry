@@ -6,6 +6,7 @@ import type { Acquired } from "#core/plan/model.ts";
 import { assertRemovable, type RemovableRoots, removal } from "#core/plan/removable.ts";
 import { moveToBackup } from "#core/store/backups.ts";
 import type { Candidate } from "#core/sync/adopt.ts";
+import { yielding } from "#core/sync/yours.ts";
 import type { Scan } from "./scan.ts";
 
 export interface Copy {
@@ -77,24 +78,14 @@ export async function moveAside(
   return moved;
 }
 
-/**
- * Installing these would add a second copy. A locked row is yours to keep in step, and the link
- * guard keeps the folder anyway.
- */
+/** Pulls that give way to a folder of yours, by the rule install and update follow too. */
 export function shadowedByYours(
   scan: Pick<Scan, "items" | "undeclared" | "pinned">,
 ): ReadonlySet<string> {
-  const yours = new Set(scan.undeclared.map((item) => `${item.kind}:${item.name}`));
-  const shadowed = new Set<string>();
-  for (const item of scan.items) {
-    if (item.disposition !== "pull" || scan.pinned.artifacts[item.name] !== undefined) continue;
-    if (yours.has(`${item.kind}:${bareName(item.name)}`)) shadowed.add(item.name);
-  }
-  return shadowed;
-}
-
-/** Plugin-qualified names arrive as `plugin:skill`; the folder is named for the skill. */
-function bareName(name: string): string {
-  const leaf = name.slice(name.lastIndexOf("/") + 1);
-  return leaf.slice(leaf.lastIndexOf(":") + 1);
+  const yields = yielding(scan.undeclared, scan.pinned);
+  return new Set(
+    scan.items.flatMap((item) =>
+      item.disposition === "pull" && yields(item.kind, item.name) ? [item.name] : [],
+    ),
+  );
 }

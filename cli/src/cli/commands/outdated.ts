@@ -21,9 +21,11 @@ import { listedAt } from "#core/plan/acquire/sources.ts";
 import { excluded } from "#core/plan/select.ts";
 import type { Ref } from "#core/ref.ts";
 import { type Scope, scopeFlag, scopeName } from "#core/store/paths.ts";
+import { foldersOfYours, type Yields, yielding } from "#core/sync/yours.ts";
 import type { Targets } from "#core/target/contract.ts";
 import { abbreviate, type Printer, sentence } from "#core/term/printer.ts";
 import { table } from "#core/term/table.ts";
+import { selectTargets } from "#engine/install/targets.ts";
 import { shownNames } from "#engine/installed-names.ts";
 import type { CommonOptions } from "#engine/options.ts";
 import { load } from "#engine/scope/load.ts";
@@ -98,7 +100,9 @@ export const { run } = defineCommand({
       rows.push(checked.artifact);
       if (checked.withheld !== undefined) withheld.set(name, checked.withheld);
     }
-    rows.push(...additions(manifest, lock, heads));
+    const targets = selectTargets(manifest, targetTable, common);
+    const yours = await foldersOfYours(roots, targetTable, targets, lock);
+    rows.push(...additions(manifest, lock, heads, yielding(yours, lock)));
 
     if (rows.some((entry) => (entry.moved && entry.pinned === undefined) || entry.unchecked)) {
       context.exit = ExitCode.Changed;
@@ -334,7 +338,12 @@ function row(
   };
 }
 
-function additions(manifest: Manifest, lock: Lock, heads: Map<string, Head>): OutdatedArtifact[] {
+function additions(
+  manifest: Manifest,
+  lock: Lock,
+  heads: Map<string, Head>,
+  yields: Yields,
+): OutdatedArtifact[] {
   const rows: OutdatedArtifact[] = [];
   for (const [alias, found] of heads) {
     const refs = wholes(manifest, alias);
@@ -361,9 +370,11 @@ function additions(manifest: Manifest, lock: Lock, heads: Map<string, Head>): Ou
           (ref.namespace === undefined || ref.namespace === namespace) &&
           (entry === undefined || !excluded(ref, entry)),
       );
-      if (!covered) continue;
+      const name = namespace === undefined ? upstream.name : `${namespace}/${upstream.name}`;
+      // Update leaves it out while a folder of yours has its name.
+      if (!covered || (entry !== undefined && yields(entry.kind, name))) continue;
       rows.push({
-        name: namespace === undefined ? upstream.name : `${namespace}/${upstream.name}`,
+        name,
         registry: alias,
         current: "",
         latest:

@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { beforeAll, describe, expect } from "vitest";
 import { registry } from "#test/kit/builders/registry.ts";
 import { type Aireg, type Git, fileTest as test } from "#test/kit/fixtures.ts";
+import { lockPath, manifestPath } from "#test/kit/scope.ts";
 
 let aireg: Aireg;
 let git: Git;
@@ -16,6 +17,7 @@ test.beforeAll(async ({ aireg: run, git: gitIn, tmp }) => {
   for (const version of ["1.0.0", "1.1.0"]) {
     built.skill(`platform/lint@${version}`, { body: `lint ${version}\n` });
   }
+  built.skill("platform/fmt@1.0.0", { body: "fmt\n" });
   await built.write();
 });
 
@@ -101,5 +103,92 @@ describe("a folder of yours where a link would go", () => {
     await rm(join(blocked(), ".claude", "skills", "lint"), { recursive: true });
     expect((await run(["install"])).code).toBe(0);
     expect((await run(["status"])).code).toBe(0);
+  });
+});
+
+describe("a folder of yours named like an artifact a whole registry brings", () => {
+  const YOURS = "a folder of yours with this name is in use";
+  const at = (name: string) => join(root, name);
+  const run = (dir: string, args: string[]) => aireg(args, { cwd: at(dir) });
+  const own = (dir: string) => join(at(dir), ".claude", "skills", "lint");
+
+  beforeAll(async () => {
+    for (const dir of ["yours", "named"]) {
+      await mkdir(own(dir), { recursive: true });
+      await writeFile(join(own(dir), "SKILL.md"), "mine\n");
+      await git.init(at(dir));
+      expect((await run(dir, ["init", "-y", "--for", "claude-code"])).code).toBe(0);
+      expect((await run(dir, ["registry", "add", market, "--as", "acme"])).code).toBe(0);
+    }
+  });
+
+  test("wins, as in sync, so install and update leave the name out until it moves", async () => {
+    const added = await run("yours", ["add", "acme", "-y"]);
+    expect(added.code, added.stderr).toBe(0);
+    expect(added.stderr).toMatch(/"platform\/lint" is left out: a folder of yours with this name/);
+    expect(added.stderr).toContain("Move your folder and run `aireg update` to install it.");
+    for (const again of [
+      ["install", "--json"],
+      ["update", "-y", "--json"],
+    ]) {
+      const ran = await run("yours", again);
+      expect(ran.code, ran.stderr).toBe(0);
+      expect(JSON.parse(ran.stdout).data).toMatchObject({ changed: 0, installed: [], kept: [] });
+    }
+    const synced = JSON.parse((await run("yours", ["sync", "--dry-run", "--json"])).stdout).data;
+    expect(synced.kept).toEqual([expect.objectContaining({ name: "lint" })]);
+    expect((await run("yours", ["outdated", "--json"])).code).toBe(0);
+    expect(await readFile(join(own("yours"), "SKILL.md"), "utf8")).toBe("mine\n");
+
+    await rm(own("yours"), { recursive: true });
+    expect((await run("yours", ["outdated"])).stdout).toMatch(/lint\s+acme\s+new/);
+    const moved = JSON.parse((await run("yours", ["update", "-y", "--json"])).stdout).data;
+    expect(moved.installed).toEqual(["platform/lint"]);
+  });
+
+  test("is no reason to warn once you name the artifact, and its lock row then keeps it", async () => {
+    expect((await run("named", ["add", "acme", "-y"])).code).toBe(0);
+    const named = await run("named", ["add", "acme/platform/skill/lint", "-y"]);
+    expect(named.code, named.stderr).toBe(0);
+    expect(named.stderr).not.toContain(YOURS);
+
+    // With the ref gone the lock row stays, so update keeps it rather than give way.
+    const manifest = await readFile(manifestPath(at("named")), "utf8");
+    const whole = manifest.split("\n").filter((line) => !line.includes("skill/lint"));
+    expect(whole.length).toBeLessThan(manifest.split("\n").length);
+    await writeFile(manifestPath(at("named")), whole.join("\n"));
+    const updated = await run("named", ["update", "-y", "--json"]);
+    expect(updated.code, updated.stderr).toBe(0);
+    expect(JSON.parse(updated.stdout).data).toMatchObject({ changed: 0 });
+    expect(updated.stderr).not.toContain(YOURS);
+    expect(await readFile(lockPath(at("named")), "utf8")).toMatch(/^ {2}platform\/lint:/m);
+  });
+
+  test("still installs one a dependency needs, under the name the whole registry gives it", async () => {
+    const kit = join(root, "kit");
+    const built = registry(kit, { name: "kit", slug: "kit" });
+    built.skill("tools/lint@1.0.0", { body: "lint\n" });
+    built.skill("tools/fmt@1.0.0", { body: "fmt\n", dependsOn: ["tools/skill/lint@1.0.0"] });
+    await built.write();
+    await mkdir(own("needed"), { recursive: true });
+    await writeFile(join(own("needed"), "SKILL.md"), "mine\n");
+    await git.init(at("needed"));
+    expect((await run("needed", ["init", "-y", "--for", "claude-code"])).code).toBe(0);
+    expect((await run("needed", ["registry", "add", kit, "--as", "kit"])).code).toBe(0);
+    const added = await run("needed", ["add", "kit", "-y"]);
+    expect(added.code, added.stderr).toBe(0);
+    expect(added.stderr).not.toContain(YOURS);
+    const lock = await readFile(lockPath(at("needed")), "utf8");
+    expect(lock).toMatch(/^ {2}tools\/lint:/m);
+  });
+
+  test("names your user scope in the hint there", async ({ home }) => {
+    const mine = join(home.dir, ".claude", "skills", "lint");
+    await mkdir(mine, { recursive: true });
+    await writeFile(join(mine, "SKILL.md"), "mine\n");
+    expect((await run("yours", ["registry", "add", market, "--as", "acme", "-g"])).code).toBe(0);
+    const added = await run("yours", ["add", "acme", "-g", "-y", "--no-auto-update"]);
+    expect(added.code, added.stderr).toBe(0);
+    expect(added.stderr).toContain("Move your folder and run `aireg update -g` to install it.");
   });
 });
