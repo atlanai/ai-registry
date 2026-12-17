@@ -207,9 +207,15 @@ describe("aireg ui", () => {
       const events = await listen(ui, auth);
       const plan = (await rpc(ui, auth, "install.plan", { source: mkt, select: ["deploy-kit"] }))
         .result;
+      expect(plan?.changes).toEqual([]);
       expect(plan?.trustNeeded).toEqual([
         expect.objectContaining({ plugin: "deploy-kit", carries: expect.any(Array) }),
       ]);
+      const untrusted = await rpc(ui, auth, "install.apply", {
+        planId: plan?.planId ?? "",
+        trust: [],
+      });
+      expect(untrusted.error?.message).toContain("Trust at least one plugin");
       const stray = await rpc(ui, auth, "install.apply", {
         planId: plan?.planId ?? "",
         trust: ["deploy-kit", "other"],
