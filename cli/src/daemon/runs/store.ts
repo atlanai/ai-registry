@@ -182,7 +182,11 @@ export class SqliteRunStore implements RunStore {
         eventType: RunEventType.Finished,
         ...(result.errorCode === undefined ? {} : { errorCode: result.errorCode }),
         retryable: result.retryable === true,
-        data: { state: result.state },
+        // On the event rather than a column, so a daemon of another version reads the same file.
+        data: {
+          state: result.state,
+          ...(result.lockDigest === undefined ? {} : { lockDigest: result.lockDigest }),
+        },
       });
       const record = this.get(id) as RunRecord;
       this.#prune(record);
@@ -253,6 +257,21 @@ export class SqliteRunStore implements RunStore {
       `SELECT ${EVENT_COLUMNS} FROM run_events WHERE run_id = ? ORDER BY seq DESC LIMIT 1`,
     ).get(runId);
     return row === undefined ? undefined : toEvent(row as Row);
+  }
+
+  /** By run id; a run that recorded none, or a value this daemon does not read, is left out. */
+  lockDigests(runIds: readonly string[]): Map<string, string> {
+    if (runIds.length === 0) return new Map();
+    const holes = runIds.map(() => "?").join(", ");
+    const rows = this.#prepare(
+      `SELECT run_id, json_extract(data_json, '$.lockDigest') AS lock_digest FROM run_events
+         WHERE event_type = ? AND run_id IN (${holes})`,
+    ).all(RunEventType.Finished, ...runIds) as Row[];
+    return new Map(
+      rows.flatMap((row) =>
+        typeof row.lock_digest === "string" ? [[String(row.run_id), row.lock_digest] as const] : [],
+      ),
+    );
   }
 
   abandonActive(atMs: number): number {

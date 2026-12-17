@@ -35,7 +35,7 @@ Jobs are saved in aireg's `config.yml`, and the daemon runs them. A command that
 
 ### Schedule
 
-A job runs every 15 minutes, or every `--interval` seconds. When a run changes nothing, the wait before the next one doubles each time, up to 30 minutes, but is never shorter than the interval. After a run fails, the wait starts at a minute and doubles each time, up to 30 minutes, and is also never shorter than the interval. With the default interval, a failed run is retried after 15 minutes. A run that takes longer than 30 minutes is stopped.
+A job runs every 15 minutes, or every `--interval` seconds. When a run changes nothing, the wait before the next one doubles each time, up to 30 minutes, but is never shorter than the interval. The same goes for a job going round in circles: a run whose changes put what is installed back as it was a few runs before counts as changing nothing, until a run reaches somewhere new, aireg's configuration changes, or you run the job yourself. After a run fails, the wait starts at a minute and doubles each time, up to 30 minutes, and is also never shorter than the interval. With the default interval, a failed run is retried after 15 minutes. A run that takes longer than 30 minutes is stopped.
 
 ## Options
 

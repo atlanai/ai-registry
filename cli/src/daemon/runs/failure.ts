@@ -15,8 +15,26 @@ export const CANCELED = Symbol("canceled");
 export const SHUTDOWN = Symbol("shutdown");
 export const TIMED_OUT = Symbol("timed_out");
 
-/** Enough history to reach the quiet ceiling; past it the multiplier is pinned. */
+/** Enough history to reach the quiet ceiling, and to see a lock go round a few states. */
 export const QUIET_LOOKBACK = 8;
+
+/** A run as the scheduler weighs it: its record, and the lock its own changes left. */
+export interface PastRun extends RunRecord {
+  lockDigest?: string;
+}
+
+/** The one read the scheduler needs beyond the store every step is handed. */
+export interface LockDigests {
+  lockDigests(runIds: readonly string[]): ReadonlyMap<string, string>;
+}
+
+export function withLockDigests(store: LockDigests, runs: readonly RunRecord[]): PastRun[] {
+  const digests = store.lockDigests(runs.map(({ id }) => id));
+  return runs.map((run) => {
+    const lockDigest = digests.get(run.id);
+    return lockDigest === undefined ? run : { ...run, lockDigest };
+  });
+}
 
 export interface RunFailure {
   state: TerminalRunState;
@@ -91,7 +109,7 @@ export function retryBackoff(failures: number): number {
 /** From the run history (newest first), since a stored schedule is a second answer that can disagree. */
 export function dueAt(
   job: Job,
-  recent: readonly RunRecord[],
+  recent: readonly PastRun[],
   steady = false,
   now = Date.now(),
 ): number {
@@ -108,13 +126,15 @@ export function dueAt(
   if (streak > 0) {
     return settled + Math.max(interval, retryBackoff(streak));
   }
-  // A steady job watches edits a person expects picked up soon.
-  if (steady) return settled + interval;
-  // The ceiling caps the growth, never the interval, or a daily job would run half-hourly.
-  return (
-    settled +
-    Math.max(interval, Math.min(interval * 2 ** repeats(recent, latest), QUIET_CEILING_MS))
-  );
+  const cycling = cycles(recent, latest);
+  // A steady job watches edits a person expects picked up soon; going round is not one.
+  if (steady) return settled + grown(interval, cycling);
+  return settled + grown(interval, Math.max(cycling, repeats(recent, latest)));
+}
+
+/** The ceiling caps the growth, never the interval, or a daily job would run half-hourly. */
+function grown(interval: number, doublings: number): number {
+  return Math.max(interval, Math.min(interval * 2 ** doublings, QUIET_CEILING_MS));
 }
 
 const WATCH_GAP_FLOOR_MS = 30_000;
@@ -169,6 +189,31 @@ function repeats(recent: readonly RunRecord[], latest: RunRecord): number {
     if (previous.configRevision !== latest.configRevision) break;
     if (isActive(previous.state)) break;
     if (outcomeKey(previous.state as TerminalRunState, previous.counts) !== key) break;
+    count += 1;
+  }
+  return count;
+}
+
+/**
+ * Runs in a row whose changes moved the job's lock back to a state it held a few runs before.
+ * Each changed something, but the job is going round rather than getting anywhere.
+ */
+function cycles(recent: readonly PastRun[], latest: PastRun): number {
+  if (latest.lockDigest === undefined) return 0;
+  // An edited job is a new question; an interrupted run recorded nothing.
+  const runs = recent.filter(
+    (run) => run.configRevision === latest.configRevision && !isInterrupted(run.state),
+  );
+  let count = 0;
+  for (const [index, run] of runs.entries()) {
+    // A quiet run breaks the chain, and a run a person asked for starts it again.
+    if (run.lockDigest === undefined || run.trigger === "manual") break;
+    // Against the last state a run recorded, so a quiet run between two equal ones is no cycle.
+    const [previous, ...earlier] = runs
+      .slice(index + 1)
+      .filter((before) => before.lockDigest !== undefined);
+    if (previous === undefined || previous.lockDigest === run.lockDigest) break;
+    if (!earlier.some((before) => before.lockDigest === run.lockDigest)) break;
     count += 1;
   }
   return count;

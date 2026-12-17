@@ -39,6 +39,8 @@ export interface AppendRunEvent {
 
 export interface FinishRun {
   state: TerminalRunState;
+  /** The scope's lock as the run's own changes left it. */
+  lockDigest?: string;
   finishedAtMs: number;
   errorCode?: string;
   retryable?: boolean;
