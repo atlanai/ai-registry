@@ -31,6 +31,7 @@ The architecture test also holds every `adapters/<id>/` to the public contract a
 |---|---|
 | Every name aireg leaves on disk, in the OS or in a release | `core/product.ts` |
 | The `User-Agent` aireg sends, and hands adapters as `userAgent` | `core/user-agent.ts` |
+| The job run a source connection serves, handed adapters as `run` | `core/run/attribution.ts` |
 | Every `AIREG_*` environment setting | `core/env.ts` |
 | Exit statuses, error codes and the `AiregError` base class | `core/errors.ts` |
 | The message of anything thrown | `messageOf` in `adapter/errors.ts` |

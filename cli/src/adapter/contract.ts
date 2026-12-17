@@ -200,6 +200,19 @@ export interface SourceLimits {
   timeoutSetting?: string | undefined;
 }
 
+/**
+ * The job run a connection serves, for an adapter to name on requests to its own backend:
+ * a User-Agent comment, `(schedule; pull+publish+prune)`, and a W3C `traceparent`.
+ */
+export interface RunAttribution {
+  /** `manual`, or `schedule`, `startup` or `watch` from the daemon; treat any other as `manual`. */
+  readonly trigger: string;
+  /** The job's step kinds, composites expanded, each once: config text, so not header-safe as is. */
+  readonly steps: readonly string[];
+  /** The run id's UUID as 32 lowercase hex, which a W3C `traceparent` carries as its trace id. */
+  readonly traceId: string;
+}
+
 export interface SourceContext {
   source: ResolvedSource;
   credential: Credential | undefined;
@@ -214,6 +227,8 @@ export interface SourceContext {
    * to send on its own requests, alone or followed by its own product token. Absent on older aireg.
    */
   userAgent?: string | undefined;
+  /** Absent outside a job run, and on older aireg. */
+  run?: RunAttribution | undefined;
   /** This adapter's own folder, kept between runs and made on first ask; deleting it costs a refetch. */
   cacheDir(): string;
   /** Waits until no other aireg process holds `key`, then runs `run`: one writer per folder, say. */
