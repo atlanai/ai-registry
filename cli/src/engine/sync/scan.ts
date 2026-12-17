@@ -50,8 +50,10 @@ export async function scan(
     const need = { name: row.name, namespace: row.namespace, kind: row.kind, version: row.version };
     needs.set(row.registry, [...(needs.get(row.registry) ?? []), need]);
   }
+  const targets = selectTargets(loaded.manifest, loaded.targetTable, common);
   const acquired = await acquire(loaded.manifest, {
     base: loaded.roots.base,
+    targets,
     also,
     needs,
     recorded: loaded.lock,
@@ -71,7 +73,6 @@ export async function scan(
     }
   }
 
-  const targets = selectTargets(loaded.manifest, loaded.targetTable, common);
   const discovered = await candidates(
     loaded.roots,
     loaded.targetTable,

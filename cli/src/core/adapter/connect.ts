@@ -68,6 +68,8 @@ export interface ConnectOptions {
   credential?: Credential | undefined;
   signal?: AbortSignal | undefined;
   onBytes?: ((count: number) => void) | undefined;
+  /** The scope's targets for the run, for an adapter whose listing depends on them. */
+  targets?: readonly string[] | undefined;
 }
 
 export interface ConnectedSource {
@@ -87,6 +89,8 @@ export async function connectSource(
     credential: options.credential,
     signal: options.signal ?? new AbortController().signal,
     onBytes: options.onBytes ?? (() => {}),
+    // A copy, so an adapter cannot reorder the manifest aireg writes back.
+    ...(options.targets === undefined ? {} : { targets: [...options.targets] }),
     ...hostServices(adapter.id),
   });
   return { adapter, handle, key };
