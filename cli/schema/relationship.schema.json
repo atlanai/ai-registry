@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "relationship.schema.json",
+  "title": "Relationship",
+  "description": "A directed outbound edge from the artifact version that carries it to another artifact version. Legal rel_type values and target kinds are declared per kind in the kind manifest's x-registry-edges. Inbound edges are never stored. File spec sections 3.4, 4.3 and 6.",
+  "type": "object",
+  "properties": {
+    "rel_type": {
+      "type": "string",
+      "description": "Edge type, for example depends_on or supersedes.",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "to": {
+      "$ref": "common.schema.json#/$defs/ref",
+      "description": "Target as a fully qualified ref, resolved within the same root unless registry_url names another."
+    },
+    "registry_url": {
+      "$ref": "common.schema.json#/$defs/root_url",
+      "description": "The registry.json url of the root that holds the target, when that is not the root carrying the edge. Allowed only on a derived_from edge, which then also carries digest. File spec section 3.4.1."
+    },
+    "digest": {
+      "$ref": "common.schema.json#/$defs/digest",
+      "description": "The target version's content digest (file spec section 4.2). Allowed only on a derived_from edge, where it is required with registry_url. File spec section 3.4.1."
+    },
+    "annotations": { "$ref": "common.schema.json#/$defs/annotations" }
+  },
+  "required": ["rel_type", "to"],
+  "allOf": [
+    {
+      "if": { "required": ["registry_url"] },
+      "then": { "properties": { "rel_type": { "const": "derived_from" } }, "required": ["digest"] }
+    },
+    {
+      "if": { "properties": { "rel_type": { "const": "derived_from" } }, "required": ["rel_type"] },
+      "else": { "properties": { "digest": false } }
+    }
+  ]
+}

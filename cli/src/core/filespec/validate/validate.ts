@@ -12,6 +12,8 @@ import {
   isNamespace,
   REGISTRY_DOCUMENT,
 } from "#adapter/filespec/names.ts";
+import { isRemote } from "#adapter/filespec/resolve.ts";
+import { isSafePath } from "#adapter/paths.ts";
 import { isVersion } from "#adapter/spec/ref.ts";
 import { quoted } from "#adapter/text.ts";
 import { type VersionFolder, versionFolders } from "#core/filespec/indexer.ts";
@@ -20,7 +22,8 @@ import { subdirectories } from "#core/fs/tree.ts";
 import { baseDiff, droppedReleases, releasedChanges } from "./base.ts";
 import { catalogProblems } from "./catalog.ts";
 import { folderProblems, newestFolders } from "./folders.ts";
-import { jsonAt, type Problem } from "./read.ts";
+import { jsonAt, type Problem, readDocument } from "./read.ts";
+import { shapeProblems } from "./shape.ts";
 
 export interface Validated {
   name: string;
@@ -35,21 +38,15 @@ export async function validateRoot(
   options: { base?: string | undefined } = {},
 ): Promise<Validated> {
   const problems: Problem[] = [];
-  let name = "registry";
-  let blobUrl = DEFAULT_BLOB_URL;
-  try {
-    const registry = await readRegistry(rootReader(root));
-    name = registry.slug ?? registry.name;
-    blobUrl = registry.blobUrl;
-    if (!registry.capabilities.includes("files")) {
-      problems.push({ path: REGISTRY_DOCUMENT, message: 'capabilities must include "files"' });
-    }
-  } catch (error) {
-    problems.push({ path: REGISTRY_DOCUMENT, message: messageOf(error) });
-  }
+  const { name, blobUrl, url } = await registryOf(root, problems);
   const index = await jsonAt(root, INDEX_DOCUMENT, problems);
   if (index === undefined && !problems.some((p) => p.path === INDEX_DOCUMENT)) {
     problems.push({ path: INDEX_DOCUMENT, message: "is missing", fix: "aireg registry index" });
+  }
+  if (index !== undefined) {
+    for (const message of shapeProblems("index", index)) {
+      problems.push({ path: INDEX_DOCUMENT, message });
+    }
   }
 
   await layout(root, problems);
@@ -77,6 +74,7 @@ export async function validateRoot(
       blobUrl,
       restoreFrom: diff?.ref ?? "HEAD",
       newest,
+      url,
     }),
   );
   for (const [at, folder] of folders.entries()) {
@@ -110,6 +108,32 @@ export async function validateRoot(
     versions: folders.length,
     problems,
   };
+}
+
+/** What the rest of the checks need from `registry.json`, defaulted where it will not read. */
+async function registryOf(
+  root: string,
+  problems: Problem[],
+): Promise<{ name: string; blobUrl: string; url: string | undefined }> {
+  try {
+    const registry = await readRegistry(rootReader(root));
+    if (!registry.capabilities.includes("files")) {
+      problems.push({ path: REGISTRY_DOCUMENT, message: 'capabilities must include "files"' });
+    }
+    // Section 11: a relative template resolves against the root, so it must stay inside it.
+    const { blobUrl } = registry;
+    if (!isRemote(blobUrl) && !isSafePath(blobUrl.replaceAll("{digest}", "0"))) {
+      problems.push({ path: REGISTRY_DOCUMENT, message: "blob_url must stay inside the registry" });
+    }
+    // Read again as written, since the reader defaults what is missing.
+    for (const message of shapeProblems("registry", await readDocument(root, REGISTRY_DOCUMENT))) {
+      problems.push({ path: REGISTRY_DOCUMENT, message });
+    }
+    return { name: registry.slug ?? registry.name, blobUrl, url: registry.url };
+  } catch (error) {
+    problems.push({ path: REGISTRY_DOCUMENT, message: messageOf(error) });
+    return { name: "registry", blobUrl: DEFAULT_BLOB_URL, url: undefined };
+  }
 }
 
 type Checked = Awaited<ReturnType<typeof folderProblems>> | { error: unknown };
