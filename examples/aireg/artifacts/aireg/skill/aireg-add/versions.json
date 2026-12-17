@@ -2,8 +2,15 @@
   "namespace": "aireg",
   "kind": "skill",
   "name": "aireg-add",
-  "latest": "0.1.3",
+  "latest": "0.1.4",
   "versions": [
+    {
+      "version": "0.1.4",
+      "digest": "sha256:456f8ee91b858f5a44d2a2b2af285e056b77b0da5bec051872ca5976afaa2680",
+      "published_at": "2026-12-16T11:10:06.900Z",
+      "status": "active",
+      "yanked": false
+    },
     {
       "version": "0.1.3",
       "digest": "sha256:9598d3d8b6631eb4e892c832ab640140d40504f51876748a8416d0fe200f7ecb",
