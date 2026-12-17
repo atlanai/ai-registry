@@ -229,6 +229,11 @@ export interface SourceContext {
   userAgent?: string | undefined;
   /** Absent outside a job run, and on older aireg. */
   run?: RunAttribution | undefined;
+  /**
+   * The scope's targets for this run, as aireg chose them, without an entry's own targets.
+   * Absent on older aireg, on the `add` probe and where no targets are read.
+   */
+  targets?: readonly string[] | undefined;
   /** This adapter's own folder, kept between runs and made on first ask; deleting it costs a refetch. */
   cacheDir(): string;
   /** Waits until no other aireg process holds `key`, then runs `run`: one writer per folder, say. */

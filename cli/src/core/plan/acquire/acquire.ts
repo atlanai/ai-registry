@@ -47,6 +47,8 @@ export interface AcquireOptions {
   needs?: ReadonlyMap<string, readonly Want[]>;
   /** The lockfile whose adapter keeps reading a registry the manifest names none for. */
   recorded?: Lock;
+  /** The run's chosen targets, passed on to each adapter. */
+  targets?: readonly string[];
 }
 
 /** Keeps the locked adapter when the manifest names none, so a new adapter cannot take over. */
@@ -132,7 +134,12 @@ async function acquireOne(
       config: declared.config,
       layout: declaredLayout(declared.config),
     },
-    { credential: options.credentials?.[alias], signal: options.signal, onBytes: options.onBytes },
+    {
+      credential: options.credentials?.[alias],
+      signal: options.signal,
+      onBytes: options.onBytes,
+      targets: options.targets,
+    },
   ).catch(async (error: unknown) => {
     throw await withSignInHint(error, alias);
   });

@@ -77,6 +77,7 @@ export async function plan({
   const open = async (only: readonly string[]) =>
     acquire(manifest, {
       base: roots.base,
+      targets,
       aliases: only,
       onStep: (message) => printer.step(message),
       credentials: await credentialsForManifest(manifest.registries, cwd, undefined, only),
