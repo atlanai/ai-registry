@@ -33,7 +33,7 @@ Each artifact a registry lists is marked with how it is installed: `ok`, `edited
 
 From the page you can:
 
-- **Add** from a registry, a git repository or a folder. A dry run shows what would change first. A plugin that carries hooks, servers or programs that run as you is named with what it carries. The dry run lists plugins needing trust; select only those you have reviewed.
+- **Add** from a registry, a git repository or a folder. A dry run shows what would change first. A plugin that carries hooks, servers or executables that run as you is named with what a target that loads it runs as you. Tick the plugins you have reviewed to include them in the dry run, add `--trust=<plugin>` to the shown command and enable **Install**; unticked plugins are skipped and never installed without confirmation.
 - **Sync** the scope shown, as `aireg sync --pull on --publish off --delete off` would.
 - **Remove** an installed artifact using [`aireg remove`](remove.md). Unmanaged local folders cannot be removed from the UI. Archive and restore are not offered because the CLI does not provide them.
 - **Check the machine**, as [`aireg doctor`](doctor.md) would.
@@ -50,7 +50,7 @@ A registry that is slow to answer does not hold up the page. It shows as being r
 - The page sends the token once to `/session`, which answers with an `HttpOnly`, `SameSite=Strict` cookie. Every call and the event stream need that cookie, or the token as a bearer token, compared in constant time.
 - A request under any host name but the server's own is refused, which stops a page elsewhere that rebinds its name to `127.0.0.1`. A call also needs the server's own origin and a JSON body, which a page elsewhere cannot send. A body over 64 KiB is refused unread.
 - The page names artifacts by key, and the server finds them in aireg's own state; the only path it takes from the page is the address to add from, which follows `--`. An address with a user name and password, or a query, is refused. Every name it passes on rides as `--flag=value`, and a value that starts with `-` is refused.
-- An install runs only a plan the server previewed and kept, by its id, for 15 minutes and once. Just before it runs, the server repeats the dry run and refuses if anything it would install, or the trust it needs, changed since the preview. Plugin trust is opt-in: the plan lists plugins that carry what runs as you, and only those can be trusted, through the existing `--trust` flag.
+- An install runs only a plan the server previewed and kept, by its id, for 15 minutes and once. Just before it runs, the server repeats the dry run and refuses if anything it would install, or the trust it needs, changed since the preview. Plugin trust is opt-in: the plan lists plugins that carry what runs as you, and only those can be trusted, through the existing `--trust` flag. Applying a plan that has no other changes and no confirmed trust is refused without consuming the plan.
 - Every action runs as a child `aireg` and can be cancelled; one that runs past 10 minutes is interrupted, then stopped. Stopping the server interrupts every child, stops any that has not exited 10 seconds later, and waits for them before it exits.
 - State the page shows never names a path outside `~`.
 

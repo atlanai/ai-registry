@@ -1,6 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import type { UiEvent, UiRunEventBody, UiRunStarted, UiState } from "../../src/cli/ui/protocol.ts";
+import type {
+  UiEvent,
+  UiPlan,
+  UiRunEventBody,
+  UiRunStarted,
+  UiState,
+} from "../../src/cli/ui/protocol.ts";
 import { initialState, SAMPLE_FILE } from "./fixtures.ts";
 
 type Handler = (params: Record<string, unknown>) => unknown;
@@ -78,27 +84,107 @@ class MockStore {
   }
 }
 
-function plan(params: Record<string, unknown>) {
+interface MockPlan {
+  source: string;
+  select: string[];
+  changes: string[];
+  trustNeeded: string[];
+}
+
+function shellWord(value: string): string {
+  return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function addCommand(source: string, select: readonly string[], trust: readonly string[]): string {
+  const words = [
+    "aireg",
+    "add",
+    ...select.map((name) => shellWord(`--select=${name}`)),
+    ...trust.map((name) => shellWord(`--trust=${name}`)),
+    "--yes",
+    "--",
+    shellWord(source),
+  ];
+  return words.join(" ");
+}
+
+function plan(plans: Map<string, MockPlan>, params: Record<string, unknown>): UiPlan {
   const source = String(params.source);
   if (source.includes("bad")) {
     throw Object.assign(new Error("That source could not be read."), {
       hint: "Check the address.",
     });
   }
-  const names = Array.isArray(params.select) ? params.select.map(String) : ["review-helper-5"];
+  const select = Array.isArray(params.select) ? params.select.map(String) : [];
+  const pluginOnly = source.includes("plugin") && !source.includes("mixed");
+  let names: string[];
+  if (pluginOnly) names = [];
+  else if (select.length > 0) names = select;
+  else names = ["review-helper-5"];
+  const trustNeeded = source.includes("plugin")
+    ? [{ plugin: "example-plugin", carries: ["hooks", "MCP servers"] }]
+    : [];
+  const planId = `plan_${Date.now()}`;
+  plans.set(planId, {
+    source,
+    select,
+    changes: names,
+    trustNeeded: trustNeeded.map((need) => need.plugin),
+  });
+  const output =
+    trustNeeded.length > 0
+      ? [
+          'warning: Would not install "example-plugin", which carries hooks and MCP servers that run as you.',
+          `hint: Read what it runs, then run \`aireg add ${shellWord(source)} -s example-plugin --trust example-plugin\`.`,
+        ].join("\n")
+      : "";
   return {
-    planId: `plan_${Date.now()}`,
+    planId,
     source,
     changes: names.map((name) => ({ name, kind: "skill", action: "install", version: "1.0.0" })),
-    trustNeeded: source.includes("plugin")
-      ? [{ plugin: "example-plugin", carries: ["hooks", "an MCP server"] }]
-      : [],
-    output: `Would install ${names.join(", ")}.`,
-    command: `aireg add ${source} --only ${names.join(",")}`,
+    trustNeeded,
+    output,
+    command: addCommand(source, select, []),
   };
 }
 
+function applyPlan(
+  store: MockStore,
+  plans: Map<string, MockPlan>,
+  params: Record<string, unknown>,
+): UiRunStarted {
+  const planId = String(params.planId ?? "");
+  const kept = plans.get(planId);
+  if (kept === undefined) {
+    throw Object.assign(new Error("That plan has expired or was already used."), {
+      hint: "Preview it again.",
+    });
+  }
+  const trust = Array.isArray(params.trust) ? params.trust.map(String) : [];
+  const unasked = trust.filter((name) => !kept.trustNeeded.includes(name));
+  if (unasked.length > 0) {
+    throw new Error(`The plan does not need trust for ${unasked.join(", ")}.`);
+  }
+  const trusted = kept.trustNeeded.filter((name) => trust.includes(name));
+  if (kept.changes.length === 0 && trusted.length === 0) {
+    throw Object.assign(new Error("Trust at least one plugin before installing."), {
+      hint: "Tick a plugin to trust it.",
+    });
+  }
+  plans.delete(planId);
+  const installed = [...kept.changes, ...trusted];
+  return store.launch(
+    "add",
+    addCommand(kept.source, kept.select, trusted),
+    ["Resolving…", "Fetching…", "Linking into claude-code", "Done."],
+    () => {
+      for (const name of installed) store.mark(name, "ok");
+    },
+  );
+}
+
 function handlers(store: MockStore): Record<string, Handler> {
+  const plans = new Map<string, MockPlan>();
   return {
     "state.snapshot": () => store.state,
     "artifact.file": (params) => ({
@@ -106,14 +192,8 @@ function handlers(store: MockStore): Record<string, Handler> {
       text: SAMPLE_FILE,
       from: "installed",
     }),
-    "install.plan": plan,
-    "install.apply": () =>
-      store.launch(
-        "add",
-        "aireg add example/public-registry",
-        ["Resolving…", "Fetching…", "Linking into claude-code", "Done."],
-        () => store.mark("review-helper-5", "ok"),
-      ),
+    "install.plan": (params) => plan(plans, params),
+    "install.apply": (params) => applyPlan(store, plans, params),
     "remove.start": (params) =>
       store.launch(
         "remove",

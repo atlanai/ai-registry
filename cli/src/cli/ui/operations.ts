@@ -60,6 +60,7 @@ interface Preview {
 interface Kept {
   source: string;
   select: string[];
+  changes: number;
   trustNeeded: string[];
   /** What the preview showed; apply refuses when a fresh dry run shows anything else. */
   seen: string;
@@ -119,6 +120,7 @@ export class Operations {
     this.#keep(planId, {
       source,
       select,
+      changes: preview.changes.length,
       trustNeeded: preview.untrusted.map((plugin) => plugin.name),
       seen: seenOf(preview),
       scope,
@@ -153,6 +155,12 @@ export class Operations {
     if (unasked.length > 0) {
       throw new UiError(`The plan does not need trust for ${unasked.join(", ")}.`);
     }
+    const trusted = kept.trustNeeded.filter((name) => trust.includes(name));
+    if (kept.changes === 0 && trusted.length === 0) {
+      throw kept.trustNeeded.length > 0
+        ? new UiError("Trust at least one plugin before installing.", "Tick a plugin to trust it.")
+        : new UiError("Nothing to install.", "Everything in this preview is already current.");
+    }
     this.#plans.delete(planId);
     const { source, select, scope, root } = kept;
     this.#busy = true;
@@ -168,7 +176,10 @@ export class Operations {
     } finally {
       this.#busy = false;
     }
-    return this.#launch(commands.add(source, { select, trust, dryRun: false }, scope), root);
+    return this.#launch(
+      commands.add(source, { select, trust: trusted, dryRun: false }, scope),
+      root,
+    );
   }
 
   async remove(key: string): Promise<UiRunStarted> {

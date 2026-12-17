@@ -107,7 +107,7 @@ export interface UiPlan {
   trustNeeded: UiTrustNeeded[];
   /** The CLI's own dry-run output, for detail. */
   output: string;
-  /** The exact command `install.apply` will run, for copying. */
+  /** The base command `install.apply` runs, before any `--trust=<plugin>` flags chosen on the page. */
   command: string;
 }
 
