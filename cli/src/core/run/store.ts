@@ -41,6 +41,8 @@ export interface FinishRun {
   state: TerminalRunState;
   /** The scope's lock as the run's own changes left it. */
   lockDigest?: string;
+  /** The job does not run again on its own before this, because the server asked it to wait. */
+  notBeforeMs?: number;
   finishedAtMs: number;
   errorCode?: string;
   retryable?: boolean;

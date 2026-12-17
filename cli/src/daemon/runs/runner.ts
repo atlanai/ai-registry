@@ -35,7 +35,7 @@ import { executeSync } from "#engine/sync/execute.ts";
 import { syncOptions } from "#engine/sync/inspect.ts";
 import type { RunScope } from "#engine/sync/narrow.ts";
 import { type ScopeWork, workOf } from "#engine/sync/work.ts";
-import { CANCELED, classifyFailure, SHUTDOWN, TIMED_OUT } from "./failure.ts";
+import { CANCELED, classifyFailure, notBefore, SHUTDOWN, TIMED_OUT } from "./failure.ts";
 
 /** Which terminal state wins when steps disagree. */
 const WORSE = {
@@ -371,11 +371,14 @@ export class SyncRunner {
       retryable: failure.retryable,
       error,
     });
+    const finishedAtMs = Date.now();
+    const notBeforeMs = notBefore(failure.retryAfterMs, finishedAtMs);
     this.#store.finish(run.id, {
       state: failure.state,
-      finishedAtMs: Date.now(),
+      finishedAtMs,
       errorCode: failure.errorCode,
       retryable: failure.retryable,
+      ...(notBeforeMs === undefined ? {} : { notBeforeMs }),
     });
     this.#emitLast(run.id);
   }

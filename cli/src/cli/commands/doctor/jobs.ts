@@ -10,9 +10,9 @@ import { ago, shellWord } from "#core/term/format.ts";
 import {
   cycles,
   failureStreak,
-  type LockDigests,
   QUIET_LOOKBACK,
-  withLockDigests,
+  type SchedulingStore,
+  withScheduling,
 } from "#daemon/runs/failure.ts";
 import { runDatabasePath, SqliteRunStore } from "#daemon/runs/store.ts";
 import { RUN_HISTORY_PER_JOB } from "#daemon/runs/store-schema.ts";
@@ -96,9 +96,9 @@ async function registriesThatSignIn(
 }
 
 /** Over runs that finished on their own: one running or cut off has left no lock. */
-function cycling(store: LockDigests, runs: readonly RunRecord[]): number {
+function cycling(store: SchedulingStore, runs: readonly RunRecord[]): number {
   const finished = runs.filter((run) => isTerminal(run.state) && !isInterrupted(run.state));
-  const recent = withLockDigests(store, finished.slice(0, QUIET_LOOKBACK));
+  const recent = withScheduling(store, finished.slice(0, QUIET_LOOKBACK));
   const [latest] = recent;
   return latest === undefined ? 0 : cycles(recent, latest);
 }

@@ -25,7 +25,8 @@ import {
   type RunStore,
 } from "#core/run/store.ts";
 import { stateDir } from "#core/store/paths.ts";
-import { toCounts, toEvent, toRun } from "./store-rows.ts";
+import type { RunScheduling } from "./failure.ts";
+import { toCounts, toEvent, toRun, toScheduling } from "./store-rows.ts";
 import {
   ACTIVE,
   RUN_EVENTS_PER_ACCOUNT,
@@ -186,6 +187,7 @@ export class SqliteRunStore implements RunStore {
         data: {
           state: result.state,
           ...(result.lockDigest === undefined ? {} : { lockDigest: result.lockDigest }),
+          ...(result.notBeforeMs === undefined ? {} : { notBeforeMs: result.notBeforeMs }),
         },
       });
       const record = this.get(id) as RunRecord;
@@ -260,17 +262,19 @@ export class SqliteRunStore implements RunStore {
   }
 
   /** By run id; a run that recorded none, or a value this daemon does not read, is left out. */
-  lockDigests(runIds: readonly string[]): Map<string, string> {
+  scheduling(runIds: readonly string[]): Map<string, RunScheduling> {
     if (runIds.length === 0) return new Map();
     const holes = runIds.map(() => "?").join(", ");
     const rows = this.#prepare(
-      `SELECT run_id, json_extract(data_json, '$.lockDigest') AS lock_digest FROM run_events
-         WHERE event_type = ? AND run_id IN (${holes})`,
+      `SELECT run_id, json_extract(data_json, '$.lockDigest') AS lock_digest,
+           json_extract(data_json, '$.notBeforeMs') AS not_before_ms
+         FROM run_events WHERE event_type = ? AND run_id IN (${holes})`,
     ).all(RunEventType.Finished, ...runIds) as Row[];
     return new Map(
-      rows.flatMap((row) =>
-        typeof row.lock_digest === "string" ? [[String(row.run_id), row.lock_digest] as const] : [],
-      ),
+      rows.flatMap((row) => {
+        const kept = toScheduling(row);
+        return Object.keys(kept).length === 0 ? [] : [[String(row.run_id), kept] as const];
+      }),
     );
   }
 
