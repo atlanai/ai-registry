@@ -202,6 +202,7 @@ function zipBytes(zip: Uint8Array, view: DataView, entry: ZipEntry, into: Collec
   if (entry.size > into.limits.bytes)
     into.refuse(entry.name, "larger than an archive may unpack to");
   const local = entry.local;
+  if (local + 30 > zip.byteLength) throw fail("invalid", `${into.name}'s archive is cut short.`);
   const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
   const data = zip.subarray(start, start + entry.compressed);
   if (data.byteLength < entry.compressed)
@@ -209,12 +210,20 @@ function zipBytes(zip: Uint8Array, view: DataView, entry: ZipEntry, into: Collec
   if (entry.method !== 0 && entry.method !== 8) {
     into.refuse(entry.name, "compressed in a way aireg does not read");
   }
-  const bytes =
-    entry.method === 0
-      ? data.slice()
-      : new Uint8Array(inflateRawSync(data, { maxOutputLength: into.limits.bytes }));
+  const bytes = entry.method === 0 ? data.slice() : inflate(data, entry, into);
   if (bytes.byteLength !== entry.size) {
     throw fail("invalid", `${into.name}'s archive holds ${entry.name} at the wrong size.`);
   }
   return bytes;
+}
+
+function inflate(data: Uint8Array, entry: ZipEntry, into: Collector): Uint8Array {
+  try {
+    return new Uint8Array(inflateRawSync(data, { maxOutputLength: into.limits.bytes }));
+  } catch {
+    return into.refuse(
+      entry.name,
+      `not deflated data it can unpack within ${Math.round(into.limits.bytes / 1024 / 1024)} MB`,
+    );
+  }
 }
