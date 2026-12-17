@@ -11,6 +11,7 @@ import { stepContribution, stepOn } from "#core/host/load.ts";
 import { formatLock, readLock } from "#core/lock.ts";
 import { nullLogger } from "#core/log/logger.ts";
 import type { Logger } from "#core/log/model.ts";
+import { attributionOf, withRun } from "#core/run/attribution.ts";
 import {
   addCounts,
   EMPTY_RUN_COUNTS,
@@ -206,7 +207,8 @@ export class SyncRunner {
       this.#store.start(run.id, "starting", startedAtMs);
       log.info("run started");
       this.#emitLast(run.id);
-      const result = await this.#run(request, signal, tally);
+      const attribution = attributionOf(run, expandSteps(job.steps));
+      const result = await withRun(attribution, () => this.#run(request, signal, tally));
       if (signal.aborted) {
         this.#finishFailure(request, { signal, error: signal.reason, counts: result.counts });
         return;

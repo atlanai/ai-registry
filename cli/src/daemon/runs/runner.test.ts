@@ -1,6 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import type { SourceContext } from "#adapter/index.ts";
+import { hostServices } from "#core/adapter/connect.ts";
 import type { Account } from "#core/config/model.ts";
 import { emptyLock, formatLock, LOCK_VERSION } from "#core/lock.ts";
 import { roots, userScopeDir } from "#core/store/paths.ts";
@@ -17,6 +19,7 @@ const sync = vi.hoisted(() => ({
   changed: 0,
   /** Stands in for the work a run does, before it waits to be released. */
   work: undefined as ((options: ExecuteSyncOptions) => Promise<void>) | undefined,
+  connected: [] as Pick<SourceContext, "run">[],
   release() {
     for (const resolve of this.waiting.splice(0)) resolve();
   },
@@ -25,6 +28,7 @@ const sync = vi.hoisted(() => ({
 vi.mock("#engine/sync/execute.ts", () => ({
   executeSync: async (options: ExecuteSyncOptions) => {
     sync.calls += 1;
+    sync.connected.push(hostServices("demo"));
     await sync.work?.(options);
     await new Promise<void>((resolve) => sync.waiting.push(resolve));
     return {
@@ -57,6 +61,7 @@ beforeEach(async () => {
   sync.calls = 0;
   sync.changed = 0;
   sync.work = undefined;
+  sync.connected = [];
 });
 
 afterEach(async () => {
@@ -139,5 +144,45 @@ describe("a scheduled job that puts its lock back as it was", () => {
     const every = job.target.job.schedule.every * 1_000;
     // Steady, so the quiet backoff does not hide whether these runs read as a cycle.
     expect(dueAt(job.target.job, history, true, settled) - settled).toBe(every);
+  });
+});
+
+describe("what a run tells the sources it connects", () => {
+  test("names a run's trigger, steps and trace id", async () => {
+    const first = oneOff();
+    const run = await runner.start(first.id, "sync", "schedule", { ephemeral: first.target });
+    await vi.waitFor(() => expect(sync.connected).toHaveLength(1));
+
+    const named = sync.connected[0]?.run;
+    expect(named).toMatchObject({ trigger: "schedule", steps: ["pull", "publish", "prune"] });
+    const uuid = /^(.{8})(.{4})(.{4})(.{4})(.{12})$/.exec(named?.traceId ?? "")?.slice(1);
+    expect(named?.traceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(`run_${uuid?.join("-")}`).toBe(run.id);
+  });
+
+  test("names a composite's leaf kinds once each", async () => {
+    const first = oneOff();
+    const artifacts = (name: string, root: string) => ({
+      name,
+      kind: "artifacts",
+      needs: [],
+      root,
+      select: [],
+      policy: "on" as const,
+      extra: {},
+    });
+    const job = { ...first.target.job, steps: [artifacts("a", "/a"), artifacts("b", "/b")] };
+    await runner.start(first.id, "sync", "manual", { ephemeral: { ...first.target, job } });
+    await vi.waitFor(() => expect(sync.connected).toHaveLength(1));
+
+    expect(sync.connected[0]?.run?.steps).toEqual(["pull", "publish", "prune"]);
+  });
+
+  test("names nothing to the caller that started the run", async () => {
+    const first = oneOff();
+    await runner.start(first.id, "sync", "schedule", { ephemeral: first.target });
+    expect(hostServices("demo").run).toBeUndefined();
+    await vi.waitFor(() => expect(sync.connected).toHaveLength(1));
+    expect(hostServices("demo").run).toBeUndefined();
   });
 });

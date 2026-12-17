@@ -22,6 +22,7 @@ export {
   type Resolution,
   type ResolvedSource,
   type ResolveOptions,
+  type RunAttribution,
   type SiteClaim,
   type SourceAdapter,
   type SourceAuth,
