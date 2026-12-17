@@ -1,9 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import { AdapterError } from "#adapter/errors.ts";
 import type { SourceContext } from "#adapter/index.ts";
 import { hostServices } from "#core/adapter/connect.ts";
-import { AdapterError } from "#adapter/errors.ts";
 import type { Account } from "#core/config/model.ts";
 import { emptyLock, formatLock, LOCK_VERSION } from "#core/lock.ts";
 import { roots, userScopeDir } from "#core/store/paths.ts";
