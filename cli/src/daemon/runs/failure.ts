@@ -1,3 +1,4 @@
+import { isAdapterError } from "#adapter/errors.ts";
 import type { Job } from "#core/config/model.ts";
 import { LeaseBusyError, LeaseError } from "#core/lease/errors.ts";
 import {
@@ -18,22 +19,25 @@ export const TIMED_OUT = Symbol("timed_out");
 /** Enough history to reach the quiet ceiling, and to see a lock go round a few states. */
 export const QUIET_LOOKBACK = 8;
 
-/** A run as the scheduler weighs it: its record, and the lock its own changes left. */
-export interface PastRun extends RunRecord {
+/** What a run's `run.finished` event kept for the scheduler beyond its record. */
+export interface RunScheduling {
+  /** The lock as the run's own changes left it. */
   lockDigest?: string;
+  /** The job does not run again on its own before this, because the server asked it to wait. */
+  notBeforeMs?: number;
 }
+
+/** A run as the scheduler weighs it. */
+export interface PastRun extends RunRecord, RunScheduling {}
 
 /** The one read the scheduler needs beyond the store every step is handed. */
-export interface LockDigests {
-  lockDigests(runIds: readonly string[]): ReadonlyMap<string, string>;
+export interface SchedulingStore {
+  scheduling(runIds: readonly string[]): ReadonlyMap<string, RunScheduling>;
 }
 
-export function withLockDigests(store: LockDigests, runs: readonly RunRecord[]): PastRun[] {
-  const digests = store.lockDigests(runs.map(({ id }) => id));
-  return runs.map((run) => {
-    const lockDigest = digests.get(run.id);
-    return lockDigest === undefined ? run : { ...run, lockDigest };
-  });
+export function withScheduling(store: SchedulingStore, runs: readonly RunRecord[]): PastRun[] {
+  const kept = store.scheduling(runs.map(({ id }) => id));
+  return runs.map((run) => ({ ...run, ...kept.get(run.id) }));
 }
 
 export interface RunFailure {
@@ -41,6 +45,8 @@ export interface RunFailure {
   errorCode: RunErrorCode;
   retryable: boolean;
   interrupted: boolean;
+  /** How long the server asked to be left alone, when its refusal said. */
+  retryAfterMs?: number;
 }
 
 export function classifyFailure(error: unknown, reason: unknown, changed: number): RunFailure {
@@ -95,7 +101,47 @@ export function classifyFailure(error: unknown, reason: unknown, changed: number
       interrupted: false,
     };
   }
-  return { state: changed > 0 ? "partial" : "failed", ...failureCode(error), interrupted: false };
+  const retryAfterMs = serverWait(error);
+  return {
+    state: changed > 0 ? "partial" : "failed",
+    ...failureCode(error),
+    interrupted: false,
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+  };
+}
+
+/** A 429 or 503 is `unavailable`; either may say, in `Retry-After`, when to come back. */
+function serverWait(error: unknown): number | undefined {
+  if (!isAdapterError(error) || error.failure !== "unavailable") return undefined;
+  const wait: unknown = error.retryAfterMs;
+  return typeof wait === "number" ? wait : undefined;
+}
+
+/** Past this a wrong clock or a bad date would stop a job for good; the server can ask again. */
+const PAUSE_CEILING_MS = 60 * 60_000;
+/** Up to this share more, so clients one limit turned away do not all come back at once. */
+const PAUSE_JITTER = 0.2;
+
+/** When a job the server asked to wait may run on its own again. */
+export function notBefore(
+  retryAfterMs: number | undefined,
+  finishedAtMs: number,
+  random: () => number = Math.random,
+): number | undefined {
+  if (retryAfterMs === undefined || !(retryAfterMs > 0)) return undefined;
+  const wait = Math.min(retryAfterMs, PAUSE_CEILING_MS);
+  return finishedAtMs + Math.ceil(wait * (1 + PAUSE_JITTER * random()));
+}
+
+/** Until when the server's last answer holds the job back, or 0. */
+function pausedUntil(recent: readonly PastRun[]): number {
+  // A canceled or abandoned run did not finish, so it says nothing new.
+  const latest = recent.find((run) => run.finishedAtMs !== undefined && !isInterrupted(run.state));
+  if (latest?.notBeforeMs === undefined) return 0;
+  const finished = latest.finishedAtMs as number;
+  // From when the run ended, so another daemon's value cannot stretch it.
+  const wait = Math.min(latest.notBeforeMs - finished, PAUSE_CEILING_MS * (1 + PAUSE_JITTER));
+  return finished + Math.max(0, wait);
 }
 
 const QUIET_CEILING_MS = 30 * 60_000;
@@ -113,6 +159,11 @@ export function dueAt(
   steady = false,
   now = Date.now(),
 ): number {
+  // Only ever later: a short wait the server asks for never cuts a longer backoff.
+  return Math.max(scheduledAt(job, recent, steady, now), pausedUntil(recent));
+}
+
+function scheduledAt(job: Job, recent: readonly PastRun[], steady: boolean, now: number): number {
   const latest = recent.find((run) => run.finishedAtMs !== undefined);
   if (latest === undefined) return 0;
   // A run that finished "later" than now was timed before the clock stepped back.

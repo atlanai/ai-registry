@@ -3,13 +3,14 @@ import { dirname } from "node:path";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import type { SourceContext } from "#adapter/index.ts";
 import { hostServices } from "#core/adapter/connect.ts";
+import { AdapterError } from "#adapter/errors.ts";
 import type { Account } from "#core/config/model.ts";
 import { emptyLock, formatLock, LOCK_VERSION } from "#core/lock.ts";
 import { roots, userScopeDir } from "#core/store/paths.ts";
 import type { ExecuteSyncOptions } from "#engine/sync/execute.ts";
 import { jobOfWork, type ScopeWork } from "#engine/sync/work.ts";
 import { homeTest as test } from "#test/kit/fixtures.ts";
-import { dueAt, withLockDigests } from "./failure.ts";
+import { dueAt, withScheduling } from "./failure.ts";
 import { SyncRunner } from "./runner.ts";
 import { SqliteRunStore } from "./store.ts";
 
@@ -128,7 +129,7 @@ describe("a scheduled job that puts its lock back as it was", () => {
     sync.changed = 1;
     for (const text of [ONE, TWO, ONE]) await runLeaving(job, text);
 
-    const history = withLockDigests(store, store.list({ accountId: account.id }));
+    const history = withScheduling(store, store.list({ accountId: account.id }));
     const settled = history[0]?.finishedAtMs as number;
     const every = job.target.job.schedule.every * 1_000;
     // Steady, so only the cycle can stretch the wait, not the quiet backoff.
@@ -139,7 +140,7 @@ describe("a scheduled job that puts its lock back as it was", () => {
     const job = oneOff(userScopeDir());
     for (const text of [ONE, TWO, ONE]) await runLeaving(job, text);
 
-    const history = withLockDigests(store, store.list({ accountId: account.id }));
+    const history = withScheduling(store, store.list({ accountId: account.id }));
     const settled = history[0]?.finishedAtMs as number;
     const every = job.target.job.schedule.every * 1_000;
     // Steady, so the quiet backoff does not hide whether these runs read as a cycle.
@@ -184,5 +185,25 @@ describe("what a run tells the sources it connects", () => {
     expect(hostServices("demo").run).toBeUndefined();
     await vi.waitFor(() => expect(sync.connected).toHaveLength(1));
     expect(hostServices("demo").run).toBeUndefined();
+  });
+});
+
+describe("a run the registry turns away with a wait", () => {
+  test("holds its job back for that long, plus up to a fifth", async () => {
+    const job = oneOff(userScopeDir());
+    sync.work = async () => {
+      throw new AdapterError("demo", "unavailable", "Too many requests.", {
+        retryAfterMs: 1_800_000,
+      });
+    };
+    const run = await runner.start(job.id, "sync", "schedule", { ephemeral: job.target });
+    await vi.waitFor(() => expect(store.get(run.id)?.state).toBe("failed"));
+
+    const history = withScheduling(store, store.list({ accountId: account.id }));
+    const finished = history[0]?.finishedAtMs as number;
+    const paused = dueAt(job.target.job, history, false, finished) - finished;
+    expect(paused).toBeGreaterThanOrEqual(1_800_000);
+    expect(paused).toBeLessThanOrEqual(2_160_000);
+    expect(history[0]?.errorCode).toBe("adapter_unavailable");
   });
 });
