@@ -13,7 +13,7 @@ interface Classified {
 
 /** TTY, `--json` and the exit status for one failure, so they cannot drift apart. */
 export function reportError(printer: Printer, error: unknown): ExitCode {
-  const { code, message, hint, adapter, trace } = classify(error);
+  const { code, message, hint, adapter, trace } = classifyFailure(error);
   if (printer.format === "json") {
     printer.json({
       ok: false,
@@ -34,7 +34,8 @@ export function reportError(printer: Printer, error: unknown): ExitCode {
   return exitCodeFor(code);
 }
 
-function classify(error: unknown): Classified {
+/** The code, message, hint and trace aireg reports for a failure, however it was thrown. */
+export function classifyFailure(error: unknown): Classified {
   const adapter = adapterOf(error);
   // A wrapper that names no code of its own keeps the adapter's, so not_found survives.
   const own = ownCode(error);

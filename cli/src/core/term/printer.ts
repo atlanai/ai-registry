@@ -99,6 +99,15 @@ export function sentence(text: string): string {
 
 /** Primary output ignores `--verbose` and `--quiet`; diagnostics never touch stdout. Both strip
  * escapes here, since they carry manifest, registry and adapter text. */
+/** The `error` of a `--json` envelope. */
+export interface JsonError {
+  code: string;
+  message: string;
+  hint?: string;
+  adapter?: string;
+  trace?: string;
+}
+
 export class Printer {
   readonly format: OutputFormat;
   readonly verbose: boolean;
@@ -197,11 +206,7 @@ export class Printer {
   }
 
   /** One envelope shape for every command, so callers branch on `ok` alone. */
-  json(payload: {
-    ok: boolean;
-    data?: unknown;
-    error?: { code: string; message: string; hint?: string; adapter?: string; trace?: string };
-  }): void {
+  json(payload: { ok: boolean; data?: unknown; error?: JsonError }): void {
     this.out.write(`${JSON.stringify(payload)}\n`);
   }
 

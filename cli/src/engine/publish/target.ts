@@ -340,7 +340,16 @@ export function heldUnlisted(error: unknown, alias: string, items: readonly Plan
   const item =
     items.find((each) => each.input.name === error.artifact) ??
     (items.length === 1 ? only : undefined);
-  if (item === undefined) return error;
+  return item === undefined ? error : withVersionHint(error, alias, item);
+}
+
+/** One artifact's refusal: only a conflict that names the artifact is about its version. */
+export function refusalOf(error: Error, alias: string, item: Planned): Error {
+  if (!isAdapterError(error) || error.failure !== "conflict") return error;
+  return error.artifact === item.input.name ? withVersionHint(error, alias, item) : error;
+}
+
+function withVersionHint(error: AdapterError, alias: string, item: Planned): AdapterError {
   const { work, namespace } = item;
   const hint =
     work.exported?.version === undefined

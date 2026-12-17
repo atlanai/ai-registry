@@ -11,7 +11,8 @@
         "dryRun",
         "target",
         "artifacts",
-        "skipped"
+        "skipped",
+        "refused"
       ],
       "properties": {
         "dryRun": {
@@ -115,8 +116,29 @@
                 "type": "boolean"
               },
               "published": {
-                "description": "`false` for one already published, or under `--dry-run`.",
+                "description": "Whether this run wrote it: `false` for one already published, one refused, or under `--dry-run`.",
                 "type": "boolean"
+              },
+              "status": {
+                "description": "What this run did with it. `held`: the registry took it but does not serve it yet, such as while it awaits review. Absent under `--dry-run` and for one never sent.",
+                "anyOf": [
+                  {
+                    "const": "published",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unchanged",
+                    "type": "string"
+                  },
+                  {
+                    "const": "held",
+                    "type": "string"
+                  },
+                  {
+                    "const": "refused",
+                    "type": "string"
+                  }
+                ]
               },
               "dependsOn": {
                 "type": "array",
@@ -258,6 +280,125 @@
                 "type": "string"
               },
               "reason": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "refused": {
+          "description": "What a registry refused while the rest was published. Not empty under `ok: false`, beside `error`.",
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "name",
+              "kind",
+              "registry",
+              "namespace",
+              "version",
+              "code",
+              "message"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "const": "plugin",
+                    "type": "string"
+                  },
+                  {
+                    "const": "skill",
+                    "type": "string"
+                  },
+                  {
+                    "const": "agent",
+                    "type": "string"
+                  },
+                  {
+                    "const": "semantic_model",
+                    "type": "string"
+                  },
+                  {
+                    "const": "mcp_server",
+                    "type": "string"
+                  }
+                ]
+              },
+              "registry": {
+                "type": "string"
+              },
+              "namespace": {
+                "type": "string"
+              },
+              "version": {
+                "description": "The version this run tried to publish.",
+                "type": "string"
+              },
+              "code": {
+                "description": "The error code `aireg` reports for this failure.",
+                "anyOf": [
+                  {
+                    "const": "error",
+                    "type": "string"
+                  },
+                  {
+                    "const": "usage",
+                    "type": "string"
+                  },
+                  {
+                    "const": "not_found",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unauthorized",
+                    "type": "string"
+                  },
+                  {
+                    "const": "forbidden",
+                    "type": "string"
+                  },
+                  {
+                    "const": "conflict",
+                    "type": "string"
+                  },
+                  {
+                    "const": "changed",
+                    "type": "string"
+                  },
+                  {
+                    "const": "busy",
+                    "type": "string"
+                  },
+                  {
+                    "const": "invalid",
+                    "type": "string"
+                  },
+                  {
+                    "const": "integrity",
+                    "type": "string"
+                  },
+                  {
+                    "const": "unavailable",
+                    "type": "string"
+                  }
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              },
+              "adapter": {
+                "description": "The id of the adapter that refused it.",
+                "type": "string"
+              },
+              "trace": {
+                "description": "The registry's id for the failed request, for its operator.",
                 "type": "string"
               }
             }

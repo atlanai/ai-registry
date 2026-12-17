@@ -38,7 +38,7 @@ With `--json`, aireg prints one JSON object per line on stdout, in one shape for
 {"ok": false, "error": {"code": "usage", "message": "Unknown config action \"frob\".", "hint": "Use list, get, set or path."}}
 ```
 
-A failure that came from a registry's adapter also names the `adapter`, and a `trace` id when the registry sent one.
+A failure that came from a registry's adapter also names the `adapter`, and a `trace` id when the registry sent one. A command that failed after doing part of its work, as [`aireg publish`](publish.md#json-output) does when a registry refuses some artifacts, prints its `data` beside the `error`.
 
 Every command's `data` follows the same rules, so a script learns them once:
 

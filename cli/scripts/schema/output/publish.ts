@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { KINDS } from "#adapter/kinds.ts";
 import type { PublishReport } from "#cli/commands/publish/result.ts";
+import { ErrorCode } from "#core/errors.ts";
 import { matching, oneOf, outputDocument } from "./match.ts";
 
 const Kind = oneOf(KINDS);
@@ -24,8 +25,15 @@ const Artifact = Type.Object(
     }),
     belowLatest: Type.Boolean(),
     published: Type.Boolean({
-      description: "`false` for one already published, or under `--dry-run`.",
+      description:
+        "Whether this run wrote it: `false` for one already published, one refused, or under `--dry-run`.",
     }),
+    status: Type.Optional(
+      oneOf(["published", "unchanged", "held", "refused"], {
+        description:
+          "What this run did with it. `held`: the registry took it but does not serve it yet, such as while it awaits review. Absent under `--dry-run` and for one never sent.",
+      }),
+    ),
     dependsOn: Type.Array(Type.Object({ to: Type.String() }, { additionalProperties: false })),
     withheld: Type.Optional(
       Type.Object(
@@ -65,6 +73,26 @@ const Skipped = Type.Object(
   { additionalProperties: false },
 );
 
+const Refused = Type.Object(
+  {
+    name: Type.String(),
+    kind: Kind,
+    registry: Type.String(),
+    namespace: Type.String(),
+    version: Type.String({ description: "The version this run tried to publish." }),
+    code: oneOf(Object.values(ErrorCode), {
+      description: "The error code `aireg` reports for this failure.",
+    }),
+    message: Type.String(),
+    hint: Type.Optional(Type.String()),
+    adapter: Type.Optional(Type.String({ description: "The id of the adapter that refused it." })),
+    trace: Type.Optional(
+      Type.String({ description: "The registry's id for the failed request, for its operator." }),
+    ),
+  },
+  { additionalProperties: false },
+);
+
 const Publish = matching<PublishReport>()(
   Type.Object(
     {
@@ -81,6 +109,10 @@ const Publish = matching<PublishReport>()(
       ),
       artifacts: Type.Array(Artifact),
       skipped: Type.Array(Skipped),
+      refused: Type.Array(Refused, {
+        description:
+          "What a registry refused while the rest was published. Not empty under `ok: false`, beside `error`.",
+      }),
     },
     { additionalProperties: false },
   ),
