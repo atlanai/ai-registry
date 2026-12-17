@@ -9,16 +9,16 @@ You need git, with `user.name` and `user.email` set, because each release is a c
 To install the aireg CLI, run the following command:
 
 ```bash
-curl -fsSL https://aireg.sh/install | sh
+curl -fsSL "https://aireg.sh/install?utm_source=docs" | sh
 ```
 
 On Windows, run this in PowerShell instead:
 
 ```powershell
-irm https://aireg.sh/install.ps1 | iex
+irm "https://aireg.sh/install.ps1?utm_source=docs" | iex
 ```
 
-The installer downloads one self-contained binary for macOS, Linux or Windows, checks it against a pinned sha256, and installs it under `~/.aireg`. To read the script first, download it with `curl -fsSLO https://aireg.sh/install` and run it with `sh install`, or on Windows download `install.ps1` and run it with `powershell -ExecutionPolicy Bypass -File install.ps1`. To install a specific release, set `AIREG_VERSION`, as in `curl -fsSL https://aireg.sh/install | AIREG_VERSION=0.1.0 sh`; in PowerShell, set `$env:AIREG_VERSION` before you run the installer. Check the installation with `aireg --version`.
+The installer downloads one self-contained binary for macOS, Linux or Windows, checks it against a pinned sha256, and installs it under `~/.aireg`. To read the script first, download it with `curl -fsSLo install "https://aireg.sh/install?utm_source=docs"` and run it with `sh install`, or on Windows download `install.ps1` and run it with `powershell -ExecutionPolicy Bypass -File install.ps1`. To install a specific release, set `AIREG_VERSION`, as in `curl -fsSL https://aireg.sh/install | AIREG_VERSION=0.1.0 sh`; in PowerShell, set `$env:AIREG_VERSION` before you run the installer. Check the installation with `aireg --version`.
 
 The rest of this guide is written for a POSIX shell. On Windows, run it in Git Bash, or adapt each block to PowerShell.
 

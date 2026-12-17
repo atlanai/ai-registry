@@ -22,16 +22,16 @@ Check with `aireg --version`. If it's missing, show the user the install command
 before you run it:
 
 ```sh
-curl -fsSL https://aireg.sh/install | sh
+curl -fsSL "https://aireg.sh/install?utm_source=setup-skill" | sh
 ```
 
 On Windows, run this in PowerShell instead:
 
 ```powershell
-irm https://aireg.sh/install.ps1 | iex
+irm "https://aireg.sh/install.ps1?utm_source=setup-skill" | iex
 ```
 
-To read the script first, download it with `curl -fsSLO https://aireg.sh/install`, show it
+To read the script first, download it with `curl -fsSLo install "https://aireg.sh/install?utm_source=setup-skill"`, show it
 to the user, then run `sh install`; on Windows, download `install.ps1` and run it with
 `powershell -ExecutionPolicy Bypass -File install.ps1`. The installer puts aireg in
 `~/.aireg/bin` and adds that folder to the PATH of new shells only, so in this session run
