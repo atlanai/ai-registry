@@ -1,8 +1,9 @@
 import type { ArtifactKind } from "#adapter/kinds.ts";
+import type { ExitCode } from "#core/errors.ts";
 import type { Changes } from "#engine/publish/changes.ts";
 import type { Skipped } from "#engine/publish/exports.ts";
 
-interface PublishedArtifact {
+export interface PublishedArtifact {
   name: string;
   kind: ArtifactKind;
   /** The registry's name, or for `--to <folder>`, the folder as `--to` gave it. */
@@ -30,4 +31,31 @@ export interface PublishReport {
   target: { registry: string; namespace: string } | null;
   artifacts: PublishedArtifact[];
   skipped: Skipped[];
+}
+
+export interface PublishProblem {
+  artifact: string;
+  kind?: ArtifactKind | undefined;
+  path?: string | undefined;
+  message: string;
+  hint?: string | undefined;
+  exitCode: ExitCode;
+}
+
+export interface PublishOutcome {
+  data: PublishReport;
+  /** Keys (`registry/namespace/kind/name`) for artifacts whose content already matches the registry. */
+  unchanged: string[];
+  warnings: string[];
+  problems: PublishProblem[];
+  since?: string | undefined;
+}
+
+export function artifactEntryKey(
+  registry: string,
+  namespace: string,
+  kind: ArtifactKind,
+  name: string,
+): string {
+  return `${registry}/${namespace}/${kind}/${name}`;
 }

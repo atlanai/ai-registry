@@ -89,6 +89,129 @@ jobs:
 
 The quoted `'.claude/skills/*'` lets the CLI find every skill folder itself. `--to ./registry/engineering` names the registry checkout and the namespace to publish into, and `--yes` skips prompts. aireg writes the new versions and the index into the checkout; git and the pull request action take them from there, as aireg doesn't push to git registries. `ACME_REGISTRY_TOKEN` needs write access to the registry repository's contents and pull requests; the workflow's own token only reads.
 
+#### Preview what a pull request will publish
+
+Before a pull request merges into `main`, reviewers can see which artifacts will be published, their next versions, and any validation problems without granting publish credentials to pull requests.
+Split the preflight into two workflows so pull requests from forks run with zero secrets and read-only permissions while a separate trusted workflow posts the comment:
+
+`.github/workflows/publish-preflight.yml` runs on every pull request, writes the Markdown report to the job summary, and uploads it as an artifact:
+
+```yaml
+name: publish-preflight
+on:
+  pull_request:
+    paths: [".claude/skills/**"]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check out the registry read-only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: acme/ai-registry
+          path: registry
+          persist-credentials: false
+      - run: curl -fsSL https://aireg.sh/install | AIREG_VERSION=0.1.17 sh
+      - name: Generate publish preflight report
+        id: preflight
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          mkdir -p preflight
+          printf '%s\n' "$PR_NUMBER" > preflight/pr-number.txt
+          status=0
+          aireg publish '.claude/skills/*' --to ./registry/engineering \
+            --dry-run --changed-since "origin/${GITHUB_BASE_REF}" \
+            --format markdown > preflight/report.md || status=$?
+          cat preflight/report.md >> "$GITHUB_STEP_SUMMARY"
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+      - name: Upload preflight report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publish-preflight
+          path: preflight/
+      - name: Fail on validation problems
+        if: steps.preflight.outputs.status != '0'
+        env:
+          PREFLIGHT_STATUS: ${{ steps.preflight.outputs.status }}
+        run: exit "$PREFLIGHT_STATUS"
+```
+
+`.github/workflows/publish-preflight-comment.yml` runs on the base branch after `publish-preflight` finishes, verifies the pull request head commit matches the workflow run, and creates or updates one comment using only the default `GITHUB_TOKEN`:
+
+```yaml
+name: publish-preflight-comment
+on:
+  workflow_run:
+    workflows: ["publish-preflight"]
+    types: [completed]
+permissions:
+  pull-requests: write
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download preflight report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: publish-preflight
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: preflight
+      - name: Post or update pull request comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require("node:fs");
+            const rawNumber = fs.readFileSync("preflight/pr-number.txt", "utf8").trim();
+            if (!/^\d+$/.test(rawNumber)) throw new Error("Invalid pull request number.");
+            const issue_number = Number(rawNumber);
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: issue_number,
+            });
+            if (pr.head.sha !== context.payload.workflow_run.head_sha) {
+              throw new Error("Pull request head does not match workflow run.");
+            }
+            const marker = "<!-- aireg-publish-preflight -->";
+            const body = `${marker}\n${fs.readFileSync("preflight/report.md", "utf8").trim()}\n`;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo,
+              issue_number,
+              per_page: 100,
+            });
+            const existing = comments.find(
+              (comment) => comment.user?.type === "Bot" && comment.body?.startsWith(marker),
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                ...context.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number,
+                body,
+              });
+            }
+```
+
+Neither workflow uses `ACME_REGISTRY_TOKEN` or any other publish secret.
+`publish-preflight.yml` checks out the registry read-only without credentials, so pull requests from forks can run the full dry run against a public registry or an in-repo registry folder.
+If your team registry is private and fork pull requests cannot read it, replace the registry checkout step with `aireg registry init ./registry --name preflight --namespace engineering -y` so fork pull requests still validate every changed artifact and preview the list without any secrets.
+See [`aireg publish --format markdown`](../reference/publish.md#markdown-output) for the full report format and exit statuses.
+
 ### 4. Review every change
 
 Check every pull request to the registry, so a change that edits a released version or leaves the index out of date cannot merge.

@@ -3,11 +3,14 @@ import { BUMPS, type Bump } from "#adapter/semver.ts";
 import { type Interaction, interactive } from "#cli/prompt/interaction.ts";
 import { canceled } from "#cli/prompt/model.ts";
 import { select } from "#cli/prompt/select.ts";
+import { AiregError } from "#core/errors.ts";
+import { posixRelative } from "#core/fs/path.ts";
 import type { Export, RegistrySource } from "#core/manifest/model.ts";
 import { dependsOnFor } from "#engine/publish/exports.ts";
 import { type Planned, type Published, plan, readPublished } from "#engine/publish/target.ts";
 import type { Work } from "#engine/publish/work.ts";
 import type { Loaded } from "#engine/scope/load.ts";
+import type { PublishProblem } from "./result.ts";
 import type { Sending } from "./review.ts";
 
 type EdgesFor = (
@@ -25,16 +28,25 @@ interface PlanAllOptions {
   exact: string | undefined;
   force: boolean;
   edgesFor: EdgesFor | undefined;
+  /** When set, collects per-artifact validation failures instead of stopping at the first one. */
+  collectProblems?: { cwd: string } | undefined;
 }
+
+export interface PlannedResult {
+  planned: Sending;
+  problems: PublishProblem[];
+}
+
+type PlanEntry = { ok: true; entry: Sending[number] } | { ok: false; problem: PublishProblem };
 
 export async function planAll(
   step: Interaction,
   works: readonly Work[],
   options: PlanAllOptions,
-): Promise<Sending | undefined> {
-  const { where, open, bump, exact, force, edgesFor } = options;
-  const at = (how: Bump) => {
-    const pending = new Map<Work, Promise<Sending[number]>>();
+): Promise<PlannedResult | undefined> {
+  const { where, open, bump, exact, force, edgesFor, collectProblems } = options;
+  const at = async (how: Bump): Promise<PlannedResult> => {
+    const pending = new Map<Work, Promise<PlanEntry>>();
     for (const work of works) {
       const target = where.get(work) as { registry: string; namespace: string };
       const planned = async (path: string) => {
@@ -44,14 +56,14 @@ export async function planAll(
             where.get(each)?.registry === target.registry &&
             where.get(each)?.namespace === target.namespace,
         );
-        return other === undefined ? undefined : (await pending.get(other))?.item;
+        const resolved = other === undefined ? undefined : await pending.get(other);
+        return resolved?.ok === true ? resolved.entry.item : undefined;
       };
-      const next = async () => {
-        const published = await open(target.registry);
-        const edges = await edgesFor?.(work, target, published, planned);
-        return {
-          alias: target.registry,
-          item: await plan({
+      const next = async (): Promise<PlanEntry> => {
+        try {
+          const published = await open(target.registry);
+          const edges = await edgesFor?.(work, target, published, planned);
+          const item = await plan({
             work,
             published,
             namespace: target.namespace,
@@ -59,16 +71,30 @@ export async function planAll(
             exact,
             force,
             relationships: edges,
-          }),
-        };
+          });
+          return { ok: true, entry: { alias: target.registry, item } };
+        } catch (error) {
+          if (collectProblems === undefined || !(error instanceof AiregError)) throw error;
+          return {
+            ok: false,
+            problem: toProblem(work, target.namespace, error, collectProblems.cwd),
+          };
+        }
       };
       pending.set(work, next());
     }
-    return Promise.all(pending.values());
+    const entries = await Promise.all(pending.values());
+    const planned: Sending = [];
+    const problems: PublishProblem[] = [];
+    for (const entry of entries) {
+      if (entry.ok) planned.push(entry.entry);
+      else problems.push(entry.problem);
+    }
+    return { planned, problems };
   };
-  const planned = await at(bump ?? "patch");
-  const moved = needsBumpChoice(planned.map(({ item }) => item));
-  if (bump !== undefined || exact !== undefined || !moved || !interactive(step)) return planned;
+  const result = await at(bump ?? "patch");
+  const moved = needsBumpChoice(result.planned.map(({ item }) => item));
+  if (bump !== undefined || exact !== undefined || !moved || !interactive(step)) return result;
   const picked = await select<Bump>(
     {
       message: "How big a change is this?",
@@ -79,6 +105,19 @@ export async function planAll(
     step.io,
   );
   return canceled(picked) ? undefined : at(picked);
+}
+
+function toProblem(work: Work, namespace: string, error: AiregError, cwd: string): PublishProblem {
+  const shown = posixRelative(cwd, work.path) || ".";
+  const hint = error.hint?.replaceAll(work.path, shown);
+  return {
+    artifact: `${namespace}/${work.name}`,
+    kind: work.kind,
+    path: shown,
+    message: error.message,
+    ...(hint === undefined ? {} : { hint }),
+    exitCode: error.exitCode,
+  };
 }
 
 function needsBumpChoice(items: readonly Planned[]): boolean {
