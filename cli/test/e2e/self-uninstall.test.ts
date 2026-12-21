@@ -102,3 +102,66 @@ test.skipIf(process.platform === "win32")(
     expect(existsSync(home.scope)).toBe(false);
   },
 );
+
+/** A configured adapter module outside aireg's folders, whose `uninstall` is `body`. */
+async function adapterWith(home: string, id: string, body: string): Promise<string> {
+  const path = join(home, `${id}.mjs`);
+  await writeFile(
+    path,
+    `import { rm } from "node:fs/promises";
+export default {
+  id: ${JSON.stringify(id)}, displayName: ${JSON.stringify(id)}, protocol: 1, artifactKinds: ["skill"],
+  dispatch: { schemes: [${JSON.stringify(id)}] }, capabilities: { pinsSource: false },
+  uninstall: ${body},
+  connect: async () => { throw new Error("never connected"); },
+};
+`,
+  );
+  return path;
+}
+
+test.skipIf(process.platform === "win32")(
+  "self uninstall lets an adapter remove what it placed, and goes on when another fails",
+  async ({ aireg, home, tmp }) => {
+    const away = await awayFrom(home.dir, tmp);
+    const placed = join(home.dir, ".tool", "hooks.json");
+    await mkdir(dirname(placed), { recursive: true });
+    await writeFile(placed, "{}\n");
+    const cleans = await adapterWith(
+      home.dir,
+      "cleans",
+      `async ({ dryRun }) => {
+    if (!dryRun) await rm(${JSON.stringify(placed)});
+    return { removed: [${JSON.stringify(placed)}] };
+  }`,
+    );
+    const breaks = await adapterWith(
+      home.dir,
+      "breaks",
+      `async () => { throw new Error("Its folder is read-only."); }`,
+    );
+    // Owner-only, as aireg makes it: under a 002 umask a plain mkdir is group-writable.
+    await mkdir(home.aireg, { recursive: true, mode: 0o700 });
+    await writeFile(
+      join(home.aireg, "config.yml"),
+      `schemaVersion: 1\nrevision: 0\nadapters:\n  cleans: ${cleans}\n  breaks: ${breaks}\naccounts: []\njobs: []\n`,
+    );
+
+    const planned = await aireg(["self", "uninstall", "--dry-run", "--json"], away);
+    expect(planned.code, planned.stderr).toBe(0);
+    expect(JSON.parse(planned.stdout).data.adapters).toEqual([
+      { id: "breaks", removed: [], error: "Its folder is read-only." },
+      { id: "cleans", removed: [placed] },
+    ]);
+    expect(existsSync(placed)).toBe(true);
+
+    const removed = await aireg(["self", "uninstall", "-y"], away);
+    expect(removed.code, removed.stderr).toBe(0);
+    expect(existsSync(placed)).toBe(false);
+    expect(existsSync(home.aireg)).toBe(false);
+    expect(removed.stdout).toContain("Removed 1 path the cleans adapter placed.");
+    expect(removed.stderr).toContain(
+      "The breaks adapter could not remove what it placed. Its folder is read-only.",
+    );
+  },
+);

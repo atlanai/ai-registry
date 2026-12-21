@@ -1,3 +1,5 @@
+import type { AdapterRemoval } from "#self/adapters.ts";
+
 type UpdateAction =
   | "already-latest"
   | "update-available"
@@ -26,4 +28,6 @@ export interface SelfUninstall {
   folders: string[];
   /** Left in place: a CLI aireg did not install, a folder holding your home, or one of yours. */
   kept: string[];
+  /** Each adapter with an `uninstall` hook: what it removed, or would, or why it could not. */
+  adapters: AdapterRemoval[];
 }

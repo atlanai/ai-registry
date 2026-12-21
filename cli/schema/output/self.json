@@ -69,7 +69,8 @@
         "links",
         "startupFiles",
         "folders",
-        "kept"
+        "kept",
+        "adapters"
       ],
       "properties": {
         "action": {
@@ -116,6 +117,34 @@
           "type": "array",
           "items": {
             "type": "string"
+          }
+        },
+        "adapters": {
+          "description": "Each adapter with an `uninstall` hook.",
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "id",
+              "removed"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "removed": {
+                "description": "What the adapter removed, or with `--dry-run` would remove.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "error": {
+                "description": "Why it could not; the uninstall went on.",
+                "type": "string"
+              }
+            }
           }
         }
       }

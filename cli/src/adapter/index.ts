@@ -29,6 +29,8 @@ export {
   type SourceContext,
   type SourceHandle,
   type SourceLimits,
+  type UninstallContext,
+  type UninstallResult,
   type UnpublishInput,
   type UploadFile,
   type Want,

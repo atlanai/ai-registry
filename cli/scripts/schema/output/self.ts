@@ -40,6 +40,21 @@ const Uninstall = matching<SelfUninstall>()(
         description:
           "Left in place: a CLI aireg did not install, a folder that holds your home, or a folder of yours where aireg's link was.",
       }),
+      adapters: Type.Array(
+        Type.Object(
+          {
+            id: Type.String(),
+            removed: Type.Array(Type.String(), {
+              description: "What the adapter removed, or with `--dry-run` would remove.",
+            }),
+            error: Type.Optional(
+              Type.String({ description: "Why it could not; the uninstall went on." }),
+            ),
+          },
+          { additionalProperties: false },
+        ),
+        { description: "Each adapter with an `uninstall` hook." },
+      ),
     },
     { additionalProperties: false },
   ),
