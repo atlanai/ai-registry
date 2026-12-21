@@ -1,4 +1,4 @@
-$schema: https://raw.githubusercontent.com/atlanai/ai-registry/main/cli/schema/manifest.schema.json
+$schema: https://raw.githubusercontent.com/atlan-oss/ai-registry/main/cli/schema/manifest.schema.json
 registries:
   kit: acme/agent-kit
 artifacts:

@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/atlanai/ai-registry/security/advisories/new
+    url: https://github.com/atlan-oss/ai-registry/security/advisories/new
     about: Report it privately, as SECURITY.md describes. Don't open a public issue.
   - name: Documentation
-    url: https://atlanai.github.io/ai-registry/
+    url: https://docs.getairegistry.com/
     about: The Quickstart, use cases and how a registry works.

@@ -3,9 +3,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/atlanai/ai-registry/actions/workflows/ci.yml"><img src="https://github.com/atlanai/ai-registry/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://atlanai.github.io/ai-registry/"><img src="https://github.com/atlanai/ai-registry/actions/workflows/docs.yml/badge.svg" alt="Docs"></a>
-  <a href="https://github.com/atlanai/ai-registry/releases"><img src="https://img.shields.io/github/v/release/atlanai/ai-registry?display_name=release&label=release" alt="Latest release"></a>
+  <a href="https://github.com/atlan-oss/ai-registry/actions/workflows/ci.yml"><img src="https://github.com/atlan-oss/ai-registry/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://docs.getairegistry.com/"><img src="https://github.com/atlan-oss/ai-registry/actions/workflows/docs.yml/badge.svg" alt="Docs"></a>
+  <a href="https://github.com/atlan-oss/ai-registry/releases"><img src="https://img.shields.io/github/v/release/atlan-oss/ai-registry?display_name=release&label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License: Apache 2.0"></a>
 </p>
 
@@ -26,14 +26,14 @@ In a plain repository of skills or a marketplace, everyone gets whatever copy is
 
 ## Get started
 
-The easiest way to get started is to follow the [Quickstart](https://atlanai.github.io/ai-registry/quickstart/).
+The easiest way to get started is to follow the [Quickstart](https://docs.getairegistry.com/quickstart/).
 
 For guides and answers on sharing skills and agents across a team, see [getairegistry.com](https://getairegistry.com/).
 
 To have your coding agent set up ai-registry for you, paste this prompt into Claude Code, Codex or Cursor:
 
 ```text
-Set me up with ai-registry: https://github.com/atlanai/ai-registry
+Set me up with ai-registry: https://github.com/atlan-oss/ai-registry
 ```
 
 The agent follows the setup skill in this repository, [`skills/ai-registry/SKILL.md`](skills/ai-registry/SKILL.md). It asks before it installs aireg and the aireg skills, offers to try the example registry, then helps you set up a registry for yourself or your team. [The use cases](skills/ai-registry/references/use-cases.md) have more prompts to try, from your own coding agents to a whole team.
@@ -50,23 +50,23 @@ On Windows, run this in PowerShell:
 irm https://aireg.sh/install.ps1 | iex
 ```
 
-Check the installation with `aireg --version`. To read the install script first, or to install a specific release, see [Install the aireg CLI](https://atlanai.github.io/ai-registry/quickstart/#install-the-aireg-cli). To run aireg from source, see [CONTRIBUTING.md](CONTRIBUTING.md#cli).
+Check the installation with `aireg --version`. To read the install script first, or to install a specific release, see [Install the aireg CLI](https://docs.getairegistry.com/quickstart/#install-the-aireg-cli). To run aireg from source, see [CONTRIBUTING.md](CONTRIBUTING.md#cli).
 
 Then install the skills and agents from the example registry in this repository into a new project:
 
 ```sh
 mkdir try-aireg && cd try-aireg && git init
-aireg registry add github.com/atlanai/ai-registry --path examples/acme-registry
+aireg registry add github.com/atlan-oss/ai-registry --path examples/acme-registry
 aireg add acme/engineering
 aireg list
 ```
 
-aireg links them into the folders your coding agents read, and records each exact version in `.registry/manifest.lock.yml`. `aireg add` also installs from a plugin marketplace, a site's Agent Skills index, or a folder or repository of skills; see [`aireg add`](https://atlanai.github.io/ai-registry/reference/add/#sources-that-are-not-registries).
+aireg links them into the folders your coding agents read, and records each exact version in `.registry/manifest.lock.yml`. `aireg add` also installs from a plugin marketplace, a site's Agent Skills index, or a folder or repository of skills; see [`aireg add`](https://docs.getairegistry.com/reference/add/#sources-that-are-not-registries).
 
 When it runs in a terminal, the installer offers the aireg skills, from the release it installs. They let your coding agent set up, install from and publish to registries for you. To add them later:
 
 ```sh
-aireg registry add github.com/atlanai/ai-registry --path examples/aireg -g
+aireg registry add github.com/atlan-oss/ai-registry --path examples/aireg -g
 aireg add ai-registry/aireg -g
 ```
 
@@ -75,7 +75,7 @@ aireg add ai-registry/aireg -g
 The ai-registry project currently includes:
 
 - **[Registry file spec](spec/file-spec.md).** The specification you can use to implement an agent registry, with its JSON Schemas.
-- **[aireg](cli/README.md).** A CLI client for the specification that creates registries, publishes to them and installs from them into Claude Code, Codex, Cursor and [other coding agents](https://atlanai.github.io/ai-registry/reference/targets/#supported-targets).
+- **[aireg](cli/README.md).** A CLI client for the specification that creates registries, publishes to them and installs from them into Claude Code, Codex, Cursor and [other coding agents](https://docs.getairegistry.com/reference/targets/#supported-targets).
 - **[Example registries](examples/README.md) and [checks](tools/)** you can use to verify a registry against the spec.
 
 The spec is a draft (v0.1) and aireg hasn't reached 1.0, so both may still make breaking changes. We plan to add a catalog API for creating, federating and governing registries, and an MCP server that lets an agent read a registry directly.

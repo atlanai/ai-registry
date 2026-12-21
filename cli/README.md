@@ -7,7 +7,7 @@ Cursor and `.agents` in one step. A registry is a folder or a git repository tha
 
 ```sh
 curl -fsSL https://aireg.sh/install | sh
-aireg registry add github.com/atlanai/ai-registry --path examples/aireg -g
+aireg registry add github.com/atlan-oss/ai-registry --path examples/aireg -g
 aireg add ai-registry/aireg -g   # your agents can now set up, install from and publish to registries
 ```
 
@@ -18,7 +18,7 @@ your user scope:
 
 ```sh
 mkdir try-aireg && cd try-aireg && git init
-aireg registry add github.com/atlanai/ai-registry --path examples/acme-registry --as example
+aireg registry add github.com/atlan-oss/ai-registry --path examples/acme-registry --as example
 aireg add example/engineering
 ```
 

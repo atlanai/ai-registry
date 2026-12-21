@@ -131,7 +131,7 @@ An entry edited after it was installed is kept, and `aireg status` reports it; o
 
 ### Dependencies
 
-An artifact names what has to be installed with it as `depends_on` relationships in its version's `artifact.json`, each a `<namespace>/<kind>/<name>@<version>` in the same registry, as the [file spec](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md) describes. Write the file in the new version folder before [`aireg registry index`](registry.md#aireg-registry-index), which keeps what it says:
+An artifact names what has to be installed with it as `depends_on` relationships in its version's `artifact.json`, each a `<namespace>/<kind>/<name>@<version>` in the same registry, as the [file spec](https://github.com/atlan-oss/ai-registry/blob/main/spec/file-spec.md) describes. Write the file in the new version folder before [`aireg registry index`](registry.md#aireg-registry-index), which keeps what it says:
 
 ```json
 { "relationships": [{ "rel_type": "depends_on", "to": "engineering/skill/pr-review@0.2.0" }] }
@@ -149,7 +149,7 @@ A skill or agent copied or adapted from another release can say which one with a
   "digest": "sha256:9cf62f496323323fae1dd9a27181de692a9dcfd8d2151d52bd1c3d36bfec6834" }] }
 ```
 
-aireg keeps the edge but does not follow it: it does not affect what installs, and the source's status does not carry over. A version without one has unknown lineage. [`examples/fork-registry`](https://github.com/atlanai/ai-registry/tree/main/examples/fork-registry) shows a fork from another registry and a copy within one.
+aireg keeps the edge but does not follow it: it does not affect what installs, and the source's status does not carry over. A version without one has unknown lineage. [`examples/fork-registry`](https://github.com/atlan-oss/ai-registry/tree/main/examples/fork-registry) shows a fork from another registry and a copy within one.
 
 ### Version status
 

@@ -5,7 +5,7 @@ person's coding agents, then sharing a registry, then a team. Each use
 case starts with a prompt a person can paste into a coding agent, then gives the steps for
 the agent. The `aireg-new`, `aireg-add` and `aireg-publish` skills have the detail behind each step.
 
-To start from nothing, put `https://github.com/atlanai/ai-registry` on the line before a
+To start from nothing, put `https://github.com/atlan-oss/ai-registry` on the line before a
 prompt. The agent then sets up aireg first, as the setup skill describes.
 
 Reuse choices and authorization the user already supplied. Ask before unapproved machine

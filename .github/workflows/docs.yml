@@ -45,7 +45,7 @@ jobs:
 
   deploy:
     name: Documentation site deploy
-    if: github.repository == 'atlanai/ai-registry' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.repository == 'atlan-oss/ai-registry' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30

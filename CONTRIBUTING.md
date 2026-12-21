@@ -6,7 +6,7 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report s
 
 ## Ways to contribute
 
-- **Report a bug or ask for a feature** by [opening an issue](https://github.com/atlanai/ai-registry/issues/new/choose). For a bug, include `aireg --version`, your OS, the coding agents involved and the steps to reproduce it.
+- **Report a bug or ask for a feature** by [opening an issue](https://github.com/atlan-oss/ai-registry/issues/new/choose). For a bug, include `aireg --version`, your OS, the coding agents involved and the steps to reproduce it.
 - **Fix the docs.** Small fixes can go straight to a pull request.
 - **Propose a spec change.** Open a feature request first, with **File spec or schemas** as the area; see [Spec changes](#spec-changes).
 - **Ask a question** by opening an issue.
@@ -82,11 +82,11 @@ All of these use only the standard library, but `check_schemas.py` validates the
 
 ```sh
 python3 -m pip install -r docs/requirements.txt
-mkdocs serve             # preview at http://127.0.0.1:8000/ai-registry/
+mkdocs serve             # preview at http://127.0.0.1:8000/
 mkdocs build --strict    # what CI runs
 ```
 
-Set `DOCS_SITE_URL=http://127.0.0.1:8000/` to serve at the root instead. The figures in `docs/assets/` come from `python3 tools/build_figures.py`. Edit the script, not the SVGs, and check the output with `--check`. The site links to the specification rather than copying it.
+The figures in `docs/assets/` come from `python3 tools/build_figures.py`. Edit the script, not the SVGs, and check the output with `--check`. The site links to the specification rather than copying it.
 
 An install pin such as `AIREG_VERSION=0.1.4` in a documentation code block names the version in `cli/package.json`. `python3 tools/check_pins.py` checks these pins, and CI runs it, so a release that changes the version moves the documentation pins with it. Published skill versions are immutable and retain their release-time install pins.
 

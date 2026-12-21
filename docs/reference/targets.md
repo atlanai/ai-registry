@@ -96,7 +96,7 @@ A target file adds a target aireg doesn't ship, or replaces one it does with `"o
 }
 ```
 
-This target reads skills from the shared `.agents` folder and agents from `.tool/agents/`, takes a plugin as the skills and agents it holds, and answers to `tl` as well as `tool`. [`target.schema.json`](https://github.com/atlanai/ai-registry/blob/main/cli/schema/target.schema.json) describes every key. A file can't set `default`, `importable` or `detect.caller`, which only built-in targets use.
+This target reads skills from the shared `.agents` folder and agents from `.tool/agents/`, takes a plugin as the skills and agents it holds, and answers to `tl` as well as `tool`. [`target.schema.json`](https://github.com/atlan-oss/ai-registry/blob/main/cli/schema/target.schema.json) describes every key. A file can't set `default`, `importable` or `detect.caller`, which only built-in targets use.
 
 An alias is a lowercase name that isn't another target's id or alias. A file can't take a built-in alias as its id: to replace Claude Code, name the file `claude-code.json`, not `claude.json`, and set `"overrides": true`. A file that replaces a built-in target and sets no `aliases` keeps the built-in's.
 

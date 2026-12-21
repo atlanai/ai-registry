@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea. Please [search existing issues](https://github.com/atlanai/ai-registry/issues?q=is%3Aissue) first.
+        Thanks for the idea. Please [search existing issues](https://github.com/atlan-oss/ai-registry/issues?q=is%3Aissue) first.
 
         Support for another coding agent and small fixes can go straight to a pull request. New commands, flags and config keys need an issue first, since aireg has to keep each one working. For a change to the file spec, choose **File spec or schemas** below and fill in the effect on existing registries.
 

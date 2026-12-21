@@ -1,6 +1,6 @@
 ---
 name: ai-registry
-description: Get started with ai-registry, the open specification for agent registries. Installs the aireg CLI and its skills, then helps try the example registry, set up a registry for a person or a team, or install from one. Use when given github.com/atlanai/ai-registry, or asked to set up, install or try ai-registry or aireg.
+description: Get started with ai-registry, the open specification for agent registries. Installs the aireg CLI and its skills, then helps try the example registry, set up a registry for a person or a team, or install from one. Use when given github.com/atlan-oss/ai-registry, or asked to set up, install or try ai-registry or aireg.
 compatibility: Needs git, on macOS, Linux or Windows. GitHub steps use gh.
 license: Apache-2.0
 ---
@@ -9,7 +9,7 @@ license: Apache-2.0
 
 ai-registry is an open specification for agent registries. A registry is a folder or a git
 repository that holds skills and agents, every version of each and their digests, laid out
-by the [file spec](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md).
+by the [file spec](https://github.com/atlan-oss/ai-registry/blob/main/spec/file-spec.md).
 aireg is a CLI client for it. It creates registries, publishes to them and installs from
 them into Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI and other coding agents.
 
@@ -64,7 +64,7 @@ It installs into a new project, so nothing reaches the user scope:
 
 ```sh
 mkdir -p ~/try-aireg && cd ~/try-aireg && git init
-aireg registry add github.com/atlanai/ai-registry --path examples/acme-registry
+aireg registry add github.com/atlan-oss/ai-registry --path examples/acme-registry
 aireg add acme/engineering
 aireg list
 ```

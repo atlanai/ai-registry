@@ -40,7 +40,7 @@ env:
 jobs:
   plan:
     name: Plan stable release
-    if: github.repository == 'atlanai/ai-registry'
+    if: github.repository == 'atlan-oss/ai-registry'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

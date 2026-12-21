@@ -38,7 +38,7 @@ aireg does not install them, so point an editor at the copy in this repository:
 
 ```yaml
 # .registry/manifest.yml
-$schema: https://raw.githubusercontent.com/atlanai/ai-registry/main/cli/schema/manifest.schema.json
+$schema: https://raw.githubusercontent.com/atlan-oss/ai-registry/main/cli/schema/manifest.schema.json
 ```
 
 The CLI ignores `$schema` when it reads the file.
