@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The [Quickstart](https://atlanai.github.io/ai-registry/quickstart/), the [use cases](https://atlanai.github.io/ai-registry/use-cases/teams/) and the [file spec](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md) answer the most common questions. If something there is wrong or unclear, a bug report helps the next reader too.
+        The [Quickstart](https://docs.getairegistry.com/quickstart/), the [use cases](https://docs.getairegistry.com/use-cases/teams/) and the [file spec](https://github.com/atlan-oss/ai-registry/blob/main/spec/file-spec.md) answer the most common questions. If something there is wrong or unclear, a bug report helps the next reader too.
 
   - type: textarea
     id: question

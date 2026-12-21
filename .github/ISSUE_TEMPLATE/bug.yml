@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug. Please [search existing issues](https://github.com/atlanai/ai-registry/issues?q=is%3Aissue) first.
+        Thanks for reporting a bug. Please [search existing issues](https://github.com/atlan-oss/ai-registry/issues?q=is%3Aissue) first.
 
-        **Found a security issue?** Don't report it here. Follow [SECURITY.md](https://github.com/atlanai/ai-registry/blob/main/SECURITY.md) to report it privately.
+        **Found a security issue?** Don't report it here. Follow [SECURITY.md](https://github.com/atlan-oss/ai-registry/blob/main/SECURITY.md) to report it privately.
 
   - type: dropdown
     id: area
@@ -48,7 +48,7 @@ body:
       description: Needed for aireg bugs. The smallest set of steps that shows the bug, from a clean start. Say where the registry lives (a local folder, a git repository, or a hosted registry aireg reads through an adapter) and link to it or describe its layout. Use synthetic data.
       placeholder: |
         1. mkdir demo && cd demo && git init
-        2. aireg registry add github.com/atlanai/ai-registry --path examples/acme-registry
+        2. aireg registry add github.com/atlan-oss/ai-registry --path examples/acme-registry
         3. aireg add acme/engineering
         4. ...
 

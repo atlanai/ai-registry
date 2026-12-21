@@ -71,15 +71,15 @@ export const PUBLISHER = "Atlan Pte. Ltd.";
 /** The npm package that publishes the adapter contract an adapter builds on. */
 export const PACKAGE = `@atlanai/${NAME}`;
 
-const OWNER = "atlanai";
+const OWNER = "atlan-oss";
 
 export const REPOSITORY_NAME = "ai-registry";
 
 /** The project's repository, as a git registry address; it also holds the `/aireg` skills. */
 export const REPOSITORY = `github.com/${OWNER}/${REPOSITORY_NAME}`;
 
-/** The documentation site, as `site_url` in mkdocs.yml publishes it. */
-export const DOCS_URL = `https://${OWNER}.github.io/${REPOSITORY_NAME}/`;
+/** The documentation site, served at the repository's GitHub Pages custom domain, as `site_url` in mkdocs.yml publishes it. */
+export const DOCS_URL = "https://docs.getairegistry.com/";
 
 /** The native entry file for an A2A agent in a registry. */
 export const AGENT_CARD_ENTRY = "agent-card.json";

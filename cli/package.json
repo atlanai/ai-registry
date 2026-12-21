@@ -14,12 +14,12 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/atlanai/ai-registry.git",
+    "url": "git+https://github.com/atlan-oss/ai-registry.git",
     "directory": "cli"
   },
-  "homepage": "https://atlanai.github.io/ai-registry/",
+  "homepage": "https://docs.getairegistry.com/",
   "bugs": {
-    "url": "https://github.com/atlanai/ai-registry/issues"
+    "url": "https://github.com/atlan-oss/ai-registry/issues"
   },
   "type": "module",
   "engines": {

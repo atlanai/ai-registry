@@ -19,7 +19,7 @@ Claude Code they appear as `/aireg-new`, `/aireg-add` and `/aireg-publish`, and 
 `publish` they replace are archived.
 
 ```sh
-aireg registry add github.com/atlanai/ai-registry --path examples/aireg -g
+aireg registry add github.com/atlan-oss/ai-registry --path examples/aireg -g
 aireg add ai-registry/aireg -g
 ```
 

@@ -4,7 +4,7 @@
 
 Don't report security vulnerabilities in public issues, discussions or pull requests.
 
-Report them privately by [opening a draft security advisory](https://github.com/atlanai/ai-registry/security/advisories/new) on GitHub. If you can't use GitHub, email [security@atlan.com](mailto:security@atlan.com).
+Report them privately by [opening a draft security advisory](https://github.com/atlan-oss/ai-registry/security/advisories/new) on GitHub. If you can't use GitHub, email [security@atlan.com](mailto:security@atlan.com).
 
 Please include:
 

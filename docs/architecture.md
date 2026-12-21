@@ -2,7 +2,7 @@
 
 A registry is a set of files: the artifacts themselves and the metadata files that describe the registry and each artifact. Clients read a registry as files. A catalog API is planned, to add governance and federation across registries.
 
-Refer to the [file spec](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md) for more detail.
+Refer to the [file spec](https://github.com/atlan-oss/ai-registry/blob/main/spec/file-spec.md) for more detail.
 
 <figure markdown="span">
   ![A registry's files, laid out by the file spec and kept on any storage, are read directly by clients: the aireg CLI today and an MCP server later. A planned catalog API would create, federate, and govern registries and would not serve reads](assets/system.svg)
@@ -59,7 +59,7 @@ blobs/
 
 ### aireg CLI
 
-[aireg](https://github.com/atlanai/ai-registry/tree/main/cli), the CLI in this repository, creates registries, publishes to them and installs from them, and keeps installed artifacts in sync with targets like Claude Code and Codex. See [Quickstart](quickstart.md) and [Use cases](use-cases/teams.md) to get started.
+[aireg](https://github.com/atlan-oss/ai-registry/tree/main/cli), the CLI in this repository, creates registries, publishes to them and installs from them, and keeps installed artifacts in sync with targets like Claude Code and Codex. See [Quickstart](quickstart.md) and [Use cases](use-cases/teams.md) to get started.
 
 ### MCP server
 
@@ -73,13 +73,13 @@ An MCP server is also planned, so agents will be able to read a registry's artif
 
 **Artifact.** A named thing in a registry, identified everywhere by its ref. Each version is an envelope that wraps the artifact's native files unchanged and adds identity, a digest per file, the kind's `spec`, and outbound relationships.
 
-**Kind.** The type of an artifact, such as `skill` or `agent`. `mcp_server` is specified, and aireg installs it as an entry in each target's MCP config; see [MCP servers](reference/kinds.md#mcp-servers). Each kind is declared by a manifest, a JSON Schema for `spec` with `x-registry-` keywords naming the files the kind requires and the edges it may declare. Relationship restrictions and search or governance annotations are not enforced by the CLI. `registry.json` lists the kinds a root holds. A kind wraps a format that already exists, such as `SKILL.md`, `AGENT.md`, an A2A card, or the MCP registry's `server.json`, and never invents a second one. The registry grows by adding a manifest, not by changing the format. See the [kind manifests](https://github.com/atlanai/ai-registry/tree/main/spec/schemas/kinds).
+**Kind.** The type of an artifact, such as `skill` or `agent`. `mcp_server` is specified, and aireg installs it as an entry in each target's MCP config; see [MCP servers](reference/kinds.md#mcp-servers). Each kind is declared by a manifest, a JSON Schema for `spec` with `x-registry-` keywords naming the files the kind requires and the edges it may declare. Relationship restrictions and search or governance annotations are not enforced by the CLI. `registry.json` lists the kinds a root holds. A kind wraps a format that already exists, such as `SKILL.md`, `AGENT.md`, an A2A card, or the MCP registry's `server.json`, and never invents a second one. The registry grows by adding a manifest, not by changing the format. See the [kind manifests](https://github.com/atlan-oss/ai-registry/tree/main/spec/schemas/kinds).
 
 **Version and ref.** `namespace/kind/name@version`, for example `engineering/skill/pr-review@1.2.0`. Without `@version` a ref resolves to `latest`. Semantic versioning is recommended and is required for range resolution.
 
 **Status.** One of `draft`, `pending_review`, `active`, `blocked`, `deprecated`, `archived`, held in `versions.json`. `yanked` is a separate flag. A pinned install keeps resolving after a deprecation or a yank. aireg warns that the version it keeps is yanked whenever it reads the registry to install, update or sync; an `install` with everything already in place reads no registry, so it says nothing.
 
-**Content digest and catalog digest.** The content digest identifies the bytes of a version and never changes. The catalog digest identifies the version plus its mutable state and moves when that state does. See [Digests](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md#4-digests).
+**Content digest and catalog digest.** The content digest identifies the bytes of a version and never changes. The catalog digest identifies the version plus its mutable state and moves when that state does. See [Digests](https://github.com/atlan-oss/ai-registry/blob/main/spec/file-spec.md#4-digests).
 
 **Relationship.** An outbound edge from one version to another ref: `depends_on`, `supersedes` or `derived_from`. Installing an agent resolves its `depends_on` closure. A `derived_from` edge records the release a skill or agent was copied or adapted from, in the same registry or another one, and changes nothing about installing it.
 
@@ -87,4 +87,4 @@ An MCP server is also planned, so agents will be able to read a registry's artif
 
 **Client.** Anything that reads a registry: the aireg CLI, an MCP server, a CI job, or a coding agent.
 
-**Host document.** What `/.well-known/registry.json` returns when a host serves several roots: the roots the caller may see, and how to authenticate. See [Host discovery](https://github.com/atlanai/ai-registry/blob/main/spec/file-spec.md#8-host-discovery).
+**Host document.** What `/.well-known/registry.json` returns when a host serves several roots: the roots the caller may see, and how to authenticate. See [Host discovery](https://github.com/atlan-oss/ai-registry/blob/main/spec/file-spec.md#8-host-discovery).
