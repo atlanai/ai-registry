@@ -155,7 +155,7 @@ function moduleUrl(specifier: string): string {
   return file === undefined ? specifier : pathToFileURL(file).href;
 }
 
-async function adapterIds(): Promise<string[]> {
+export async function adapterIds(): Promise<string[]> {
   return [...new Set([...BUILTIN.keys(), ...Object.keys(await configured())])].sort();
 }
 

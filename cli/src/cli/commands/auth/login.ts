@@ -1,3 +1,4 @@
+import { type AdapterSignIn, adapterSignIn } from "#accounts/by-adapter.ts";
 import { noSignIn } from "#accounts/service.ts";
 import { failureOf, isAuthFailure } from "#adapter/errors.ts";
 import {
@@ -24,6 +25,7 @@ import { AiregError, ErrorCode } from "#core/errors.ts";
 import { readStdin } from "#core/process.ts";
 import type { Printer } from "#core/term/printer.ts";
 import { withDaemon } from "#daemon/process/lifecycle.ts";
+import { chooseSignIn } from "./choose.ts";
 import { type Declared, declared, heldFor } from "./list.ts";
 import { tokensOf } from "./shared.ts";
 
@@ -35,6 +37,8 @@ export interface LoginFlags {
 
 export interface SignedIn extends AuthLogin {
   address: string | undefined;
+  /** Only an adapter was named, so the registry's name is news to the person. */
+  named: boolean;
 }
 
 /** Over SSH the browser runs on another machine, and its redirect must be forwarded here. */
@@ -44,26 +48,16 @@ function remote(): boolean {
 
 export async function login(
   context: CommandContext,
-  registry: string | undefined,
+  given: string | undefined,
   flags: LoginFlags,
   yes: boolean,
 ): Promise<SignedIn | typeof STREAMED> {
+  const registry = await nameOf(context, given, flags);
   if (registry === undefined) {
-    throw needsInput(
-      "auth login",
-      "a registry name",
-      "Name the registry: `aireg auth login <registry>`, and pass `--address <address>` for one you have not declared.",
-    );
+    context.printer.info("Canceled. Nothing was changed.");
+    return STREAMED;
   }
-
-  const found =
-    flags.address === undefined
-      ? await declared(registry, context.cwd)
-      : await heldFor(registry, flags.address, context.cwd);
-  const signsIn =
-    found === undefined
-      ? undefined
-      : await adapterFor(found.location, found.source.adapter, declaredLayout(found.source.config));
+  const { found, own, signsIn } = await placeOf(registry, flags, context.cwd);
   if (signsIn !== undefined && signsIn.auth?.login === undefined) {
     throw new AiregError(noSignIn(registry, signsIn.credentialsHint !== undefined), {
       code: ErrorCode.Usage,
@@ -78,11 +72,11 @@ export async function login(
   const adapter = flags.adapter ?? declaring?.source.adapter;
   const config = declaring?.source.config ?? {};
 
-  const where = flags.address ?? found?.location;
-  const token = await resolveToken(registry, flags);
+  const where = flags.address ?? found?.location ?? own?.location;
+  const token = await resolveToken(registry, flags, own === undefined);
   // CI has nobody at a browser. A terminal is not required: an agent's shell has none.
   const client =
-    token === undefined && !isCI() ? await oauthClientFor(found, signsIn, flags) : undefined;
+    token === undefined && !isCI() ? await oauthClientFor(found, own, signsIn, flags) : undefined;
   let finishing = false;
   const signIn = (oauth?: Credential) => {
     finishing = true;
@@ -113,6 +107,7 @@ export async function login(
       account: signedIn.account,
       ...(signedIn.identity === undefined ? {} : { identity: shownAs(signedIn.identity) }),
       address: where,
+      named: own !== undefined,
     };
   } catch (error) {
     // Once the daemon has the sign-in, Ctrl+C no longer stops it, so its own outcome stands.
@@ -120,10 +115,49 @@ export async function login(
       context.printer.info("Canceled. Nothing was changed.");
       return STREAMED;
     }
-    throw loginFailure(error, registry, { token, oauth: client !== undefined });
+    throw loginFailure(error, registry, { token, oauth: client !== undefined, own });
   } finally {
     process.off("SIGINT", stop);
   }
+}
+
+const pointed = (flags: LoginFlags): boolean =>
+  flags.address !== undefined || flags.adapter !== undefined;
+
+async function nameOf(
+  context: CommandContext,
+  given: string | undefined,
+  flags: LoginFlags,
+): Promise<string | undefined> {
+  if (given !== undefined) return given;
+  if (!pointed(flags)) return chooseSignIn(context);
+  throw needsInput(
+    "auth login",
+    "a registry name",
+    "Name the registry as well: `aireg auth login <registry> --address <address>`.",
+  );
+}
+
+interface SignInPlace {
+  found: Declared | undefined;
+  /** An adapter named in place of a registry, which signs in at its own address. */
+  own: AdapterSignIn | undefined;
+  signsIn: SourceAdapter | undefined;
+}
+
+/** A registry's name comes before an adapter's id, so one declared as `acme` stays that one. */
+async function placeOf(registry: string, flags: LoginFlags, cwd: string): Promise<SignInPlace> {
+  const found =
+    flags.address === undefined
+      ? await declared(registry, cwd)
+      : await heldFor(registry, flags.address, cwd);
+  if (found === undefined) {
+    const own = pointed(flags) ? undefined : await adapterSignIn(registry);
+    return { found, own, signsIn: own?.adapter };
+  }
+  const { location, source } = found;
+  const signsIn = await adapterFor(location, source.adapter, declaredLayout(source.config));
+  return { found, own: undefined, signsIn };
 }
 
 /**
@@ -180,9 +214,13 @@ const prompt: SignInPrompt = {
  * Never an argument, since argv is visible to `ps` and shell history. One in the
  * environment is used where set and never written to disk.
  */
-async function resolveToken(registry: string, flags: LoginFlags): Promise<string | undefined> {
+async function resolveToken(
+  registry: string,
+  flags: LoginFlags,
+  isRegistry: boolean,
+): Promise<string | undefined> {
   // A stored sign-in would never be used while it is set, so storing one would mislead.
-  if (registryToken(registry) !== undefined) {
+  if (isRegistry && registryToken(registry) !== undefined) {
     const variable = tokenVariable(registry);
     throw new AiregError(`${variable} is set, so aireg already uses it for ${registry}.`, {
       code: ErrorCode.Conflict,
@@ -213,9 +251,11 @@ async function resolveToken(registry: string, flags: LoginFlags): Promise<string
 
 async function oauthClientFor(
   found: Declared | undefined,
+  own: AdapterSignIn | undefined,
   signsIn: SourceAdapter | undefined,
   flags: LoginFlags,
 ): Promise<OAuthClient | undefined> {
+  if (own !== undefined) return own.adapter.auth?.oauth?.(own.location, {});
   if (found !== undefined) return signsIn?.auth?.oauth?.(found.location, found.source.config ?? {});
   if (flags.address === undefined) return undefined;
   // Unresolvable here is not a failure: the daemon resolves it again and says why.
@@ -233,12 +273,14 @@ function shownAs(identity: Identity): SignedInAs {
     : { name: identity.name, account: identity.account };
 }
 
+interface Given {
+  token: string | undefined;
+  oauth: boolean;
+  own: AdapterSignIn | undefined;
+}
+
 /** The adapter's own refusal, with exit 4 when it is about the credential. */
-function loginFailure(
-  error: unknown,
-  registry: string,
-  given: { token: string | undefined; oauth: boolean },
-): unknown {
+function loginFailure(error: unknown, registry: string, given: Given): unknown {
   const data = (error as { data?: unknown } | undefined)?.data;
   const problem = readProblem(undefined, data);
   if (problem === undefined || !(error instanceof Error)) return error;
@@ -252,27 +294,25 @@ function loginFailure(
   });
 }
 
-function failureHint(
-  registry: string,
-  given: { token: string | undefined; oauth: boolean },
-  own: unknown,
-): string | undefined {
+function failureHint(registry: string, given: Given, own: unknown): string | undefined {
   // After an OAuth sign-in the adapter knows what went wrong; a missing token is not it.
   if (given.oauth) return typeof own === "string" ? own : undefined;
   if (given.token !== undefined) return undefined;
-  return (
-    `Pipe one in with \`… | aireg auth login ${registry} --token-stdin\`, ` +
-    `or set ${tokenVariable(registry)}.`
-  );
+  const pipe = `Pipe one in with \`… | aireg auth login ${registry} --token-stdin\``;
+  return given.own === undefined ? `${pipe}, or set ${tokenVariable(registry)}.` : `${pipe}.`;
 }
 
-export function printLogin({ account, identity, address }: SignedIn, printer: Printer): void {
+export function printLogin(
+  { account, identity, address, named }: SignedIn,
+  printer: Printer,
+): void {
   const at = address === undefined ? "" : ` at ${withoutCredentials(address)}`;
   const who =
     identity === undefined
       ? ""
       : ` as ${identity.name}${identity.account === undefined ? "" : ` (${identity.account})`}`;
   printer.success(`Signed in to ${account.registry}${at}${who}.`);
+  if (named) printer.note("next", `aireg add -g ${account.registry}/<namespace>`);
 }
 
 export function loginData({ account, identity }: SignedIn): AuthLogin {

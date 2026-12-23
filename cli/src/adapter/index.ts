@@ -23,6 +23,7 @@ export {
   type ResolvedSource,
   type ResolveOptions,
   type RunAttribution,
+  type SignedInRegistry,
   type SiteClaim,
   type SourceAdapter,
   type SourceAuth,

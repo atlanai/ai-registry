@@ -3,8 +3,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, vi } from "vitest";
 import type { Credential } from "#adapter/index.ts";
 import { emptyRegistryConfig } from "#core/config/model.ts";
-import { writeConfig } from "#core/config/repository.ts";
+import { readConfig, writeConfig } from "#core/config/repository.ts";
 import { readCredential, saveCredential } from "#core/credentials/store.ts";
+import { ErrorCode } from "#core/errors.ts";
+import { readManifest } from "#core/manifest/repository.ts";
+import { roots } from "#core/store/paths.ts";
 import { test } from "#test/kit/fixtures.ts";
 import { accountCredential, signIn } from "./service.ts";
 
@@ -23,7 +26,13 @@ export default {
   dispatch: { hosts: ["registry.acme.example"] },
   capabilities: { pinsSource: false, auth: true },
   auth: {
-    login: async ({ oauth }) => ({ credential: oauth ?? { type: "bearer", accessToken: "unused" } }),
+    address: ${JSON.stringify(ENDPOINT)},
+    login: async ({ oauth, token }) => ({
+      credential: oauth ?? { type: "bearer", accessToken: token ?? "unused" },
+      ...(token?.startsWith("org:")
+        ? { registry: { name: token.slice(4), config: { org: "id-" + token.slice(4) } } }
+        : {}),
+    }),
     revoke: async (endpoint, credential) => {
       await appendFile(${JSON.stringify(revoked)}, credential.refreshToken + "\\n");
     },
@@ -103,5 +112,67 @@ describe("account sign-in", () => {
     ).toEqual(["a2", "a2"]);
     expect(await readFile(join(tmp, "spent"), "utf8")).toBe("r1\n");
     expect((await readCredential(account.id))?.credential).toMatchObject({ refreshToken: "r2" });
+  });
+});
+
+/** A home with the adapter installed and only `registries` declared. */
+async function installed(tmp: string, registries = ""): Promise<void> {
+  vi.stubEnv("AIREG_HOME", tmp);
+  vi.stubEnv("AIREG_USER_SCOPE", tmp);
+  await writeFile(join(tmp, "manifest.yml"), `registries:${registries || " {}"}\n`);
+  await writeConfig({ ...emptyRegistryConfig(), adapters: { rotating: await rotating(tmp) } }, 0);
+}
+
+const declaredHere = async () => (await readManifest(roots("user", "").manifest)).registries;
+
+describe("a sign-in that names an adapter", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const login = (token: string) => signIn({ registry: "rotating" }, { token }, signal);
+
+  test("declares what was signed in to under its own name, once", async ({ tmp }) => {
+    await installed(tmp);
+    const first = await login("org:acme-X1");
+    expect(first).toMatchObject({ created: true, account: { registry: "acme-X1" } });
+    expect(await declaredHere()).toEqual({
+      "acme-X1": { location: ENDPOINT, adapter: "rotating", config: { org: "id-acme-X1" } },
+    });
+
+    const again = await login("org:acme-X1");
+    expect(again).toMatchObject({ created: false, account: { id: first.account.id } });
+
+    await login("org:beta");
+    expect(Object.keys(await declaredHere()).sort()).toEqual(["acme-X1", "beta"]);
+    expect((await readConfig()).accounts).toHaveLength(2);
+  });
+
+  test("keeps the name and config of a registry already declared for it", async ({ tmp }) => {
+    const work = `\n  work:\n    source: ${ENDPOINT}\n    adapter: rotating\n    config:\n      org: id-acme\n      channel: stable`;
+    await installed(tmp, work);
+    expect((await login("org:acme")).account.registry).toBe("work");
+    expect(await declaredHere()).toMatchObject({
+      work: { config: { org: "id-acme", channel: "stable" } },
+    });
+    expect(Object.keys(await declaredHere())).toEqual(["work"]);
+  });
+
+  test("numbers a name another registry has", async ({ tmp }) => {
+    await installed(tmp, "\n  Acme:\n    source: https://other.acme.example");
+    expect((await login("org:acme")).account.registry).toBe("acme-2");
+  });
+
+  test("goes by the adapter's id when the sign-in names no registry", async ({ tmp }) => {
+    await installed(tmp);
+    expect((await login("plain")).account.registry).toBe("rotating");
+    expect((await login("plain")).created).toBe(false);
+  });
+
+  test("says how to add a name that is neither", async ({ tmp }) => {
+    await installed(tmp);
+    await expect(signIn({ registry: "nowhere" }, {}, signal)).rejects.toMatchObject({
+      code: ErrorCode.NotFound,
+      hint: expect.stringContaining("aireg adapter install nowhere"),
+    });
+    expect(await declaredHere()).toEqual({});
   });
 });

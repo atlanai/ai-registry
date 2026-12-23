@@ -6,13 +6,16 @@ export const AUTH_COMMAND: CommandSpec = {
   summary: "Sign in to your registries, and manage the accounts aireg uses",
   group: "Set up",
   usage: ["aireg auth [<action>] [<registry>] [options]"],
-  examples: [{ command: "aireg auth login acme", what: "sign in to the acme registry" }],
+  examples: [
+    { command: "aireg auth login", what: "sign in to your registry, or pick one" },
+    { command: "aireg auth login acme", what: "sign in to the acme registry" },
+  ],
   docs: "auth",
   actions: [
     {
       name: "login",
       summary: "Sign in to a registry",
-      usage: ["aireg auth login <registry> [options]"],
+      usage: ["aireg auth login [<registry> | <adapter>] [options]"],
       maxArguments: 1,
       options: [
         { flag: "--address", value: "<address>", describe: "The address to sign in to" },
