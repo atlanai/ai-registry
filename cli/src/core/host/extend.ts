@@ -48,6 +48,23 @@ export interface CommandContribution {
   load: () => Promise<{ run: (context: HostCommandContext) => Promise<void> }>;
 }
 
+/** For help and `--map`; the adapter still parses its own argv. */
+interface KindActionContribution extends ActionContribution {
+  usage?: readonly string[];
+  options?: readonly OptionSpec[];
+  examples?: readonly Example[];
+}
+
+/** Actions on the command of a kind, such as `aireg mcp`, whose name an adapter cannot take. */
+export interface KindActionsContribution {
+  kind: string;
+  /** Said in place of the command's own summary. */
+  summary?: string;
+  /** Beside `new` and `bump`, which stay aireg's. The first also runs when none is typed. */
+  actions: readonly KindActionContribution[];
+  load: CommandContribution["load"];
+}
+
 interface JobHooks {
   event(type: string, step: string, artifact?: string, data?: unknown): void;
   item(artifact: string, step: string, settled: ItemSettled, data?: unknown): void;
@@ -119,6 +136,7 @@ export interface StepContribution {
  */
 export interface AdapterExtension {
   commands?: readonly CommandContribution[];
+  kindActions?: readonly KindActionsContribution[];
   steps?: readonly StepContribution[];
   // biome-ignore lint/suspicious/noExplicitAny: each panel names its own state.
   panels?: readonly PanelContribution<any>[];

@@ -6,6 +6,7 @@ import {
   type CommandContribution,
   extensionOf,
   type FlagSpec,
+  type KindActionsContribution,
   type StepContribution,
 } from "./extend.ts";
 import type { PanelContribution, UpstreamContribution } from "./panel.ts";
@@ -21,6 +22,10 @@ export async function contributedCommands(): Promise<readonly CommandContributio
     }
   }
   return commands;
+}
+
+export async function contributedKindActions(): Promise<readonly KindActionsContribution[]> {
+  return (await loadedExtensions()).flatMap(({ extend }) => extend.kindActions ?? []);
 }
 
 /** A broken module is skipped, not fatal. */
