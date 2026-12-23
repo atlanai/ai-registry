@@ -364,17 +364,15 @@ export interface SignedInRegistry {
 /** aireg stores the credential and hands it back on connect. */
 export interface SourceAuth {
   /**
-   * Where `aireg auth login <adapter id>` signs in when no registry has that name, declaring the
-   * `registry` that `login` returns. Absent for an adapter with no address of its own.
+   * Where `aireg auth login <adapter id>` signs in when no registry has that name. aireg then
+   * declares the `registry` that `login` returns.
    */
   readonly address?: string;
-  /**
-   * Exchanges a token, or runs its own flow, for a credential; identity is absent if unknown.
-   * `registry` is read only when the sign-in named the adapter, whose `config` is then empty.
-   */
+  /** Exchanges a token, or runs its own flow, for a credential; identity is absent if unknown. */
   login(context: LoginContext): Promise<{
     credential: Credential;
     identity?: Identity | undefined;
+    /** Read only for a sign-in at `address`. */
     registry?: SignedInRegistry | undefined;
   }>;
   /** Only for a credential that expires. A token an operator issued does not. */

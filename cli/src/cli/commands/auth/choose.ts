@@ -11,15 +11,21 @@ import { readManifest } from "#core/manifest/repository.ts";
 import { roots } from "#core/store/paths.ts";
 
 interface Place {
-  /** What `auth login` takes: a registry's name, or an adapter's id. */
+  /** A registry's name, or an adapter's id. */
   name: string;
   label: string;
   hint: string;
 }
 
-/** Where a bare `auth login` signs in: the only place there is, or the one picked. */
-export async function chooseSignIn(context: CommandContext): Promise<string | undefined> {
-  const places = await signInPlaces(context.cwd);
+/**
+ * Where an `auth login` that names nothing signs in: the only place there is, or the one picked.
+ * With `--address` or `--adapter` only a name is missing, so there is nothing to pick.
+ */
+export async function chooseSignIn(
+  context: CommandContext,
+  pointed: boolean,
+): Promise<string | undefined> {
+  const places = pointed ? [] : await signInPlaces(context.cwd);
   const only = places[0];
   if (only !== undefined && places.length === 1) return only.name;
   const step = interaction(context.printer, defaultIo(), false);
@@ -46,7 +52,6 @@ export async function chooseSignIn(context: CommandContext): Promise<string | un
   return canceled(picked) ? undefined : picked;
 }
 
-/** Your registries that take a sign-in, then the adapters that have an address of their own. */
 async function signInPlaces(cwd: string): Promise<Place[]> {
   const { registries } = await readManifest(roots("user", cwd).manifest);
   const declared = await Promise.all(

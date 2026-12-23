@@ -21,27 +21,17 @@ export async function adapterSignIn(name: string): Promise<AdapterSignIn | undef
   return { adapter: await adapterFor(location, name), location };
 }
 
-/** What a sign-in that named only an adapter is declared as. */
-export interface SignInDeclaration {
-  alias: string;
-  source: RegistrySource;
-}
-
-/**
- * The registry already declared for what was signed in to, whatever its name, since two would be
- * two accounts for one; otherwise a new one under the name the sign-in gave.
- */
+/** The registry already declared for what was signed in to, signed-in ones first, or a new one. */
 export function declarationFor(
   { adapter, location }: AdapterSignIn,
   signedIn: SignedInRegistry | undefined,
   manifest: Manifest,
   accounts: readonly Account[],
-): SignInDeclaration {
-  const config = signedIn?.config ?? {};
-  const source: RegistrySource = { location, adapter: adapter.id, config: { ...config } };
+): { alias: string; source: RegistrySource } {
+  const source = { location, adapter: adapter.id, config: { ...signedIn?.config } };
   const same = Object.entries(manifest.registries).filter(([, held]) => isSame(held, source));
-  const signed = same.find(([alias]) => accounts.some(({ registry }) => registry === alias));
-  const held = signed ?? same[0];
+  const signedInTo = same.find(([alias]) => accounts.some(({ registry }) => registry === alias));
+  const held = signedInTo ?? same[0];
   if (held !== undefined) return { alias: held[0], source: held[1] };
   return { alias: freeName(signedIn?.name ?? adapter.id, manifest), source };
 }
@@ -55,7 +45,7 @@ function isSame(held: RegistrySource, source: RegistrySource): boolean {
   return named.every(([key, value]) => held.config[key] === value);
 }
 
-/** The registry's own spelling where a manifest takes it; two that share a folder cannot both be. */
+/** Two names that share an artifacts folder cannot both be declared. */
 function freeName(wanted: string, manifest: Manifest): string {
   const name = /^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/i.test(wanted) ? wanted : sanitizeName(wanted);
   const taken = new Set([...RESERVED_KEYS, ...Object.keys(manifest.registries)].map(sanitizeName));

@@ -150,10 +150,10 @@ describe("a sign-in that names an adapter", () => {
     const work = `\n  work:\n    source: ${ENDPOINT}\n    adapter: rotating\n    config:\n      org: id-acme\n      channel: stable`;
     await installed(tmp, work);
     expect((await login("org:acme")).account.registry).toBe("work");
-    expect(await declaredHere()).toMatchObject({
-      work: { config: { org: "id-acme", channel: "stable" } },
+    const config = { org: "id-acme", channel: "stable" };
+    expect(await declaredHere()).toEqual({
+      work: { location: ENDPOINT, adapter: "rotating", config },
     });
-    expect(Object.keys(await declaredHere())).toEqual(["work"]);
   });
 
   test("numbers a name another registry has", async ({ tmp }) => {
