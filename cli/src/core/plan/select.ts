@@ -321,7 +321,8 @@ function choose(ref: Ref, source: Acquired, entry: Entry, pass: Choosing): Choic
     pass.yielded.get(at)?.name ??
     installedName(entry, ref, source);
   // As sync does; one a ref names is still installed, and the link guard keeps your folder.
-  if (ref.name === undefined && pass.yields(entry.kind, name)) {
+  // One installed under another name stays: a rename must not take it out.
+  if (ref.name === undefined && lockedName === undefined && pass.yields(entry.kind, name)) {
     const message = `${quoted(name)} is left out: ${YOURS_IN_USE}.`;
     const hint = `Move your folder and run \`aireg update${pass.flag}\` to install it.`;
     return { kind: "left", yielded: { at, warning: { name, message, hint } } };

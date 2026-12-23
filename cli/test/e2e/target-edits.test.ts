@@ -182,6 +182,38 @@ describe("a folder of yours named like an artifact a whole registry brings", () 
     expect(lock).toMatch(/^ {2}tools\/lint:/m);
   });
 
+  test("never takes out one already installed, when a clash renames it to your folder's name", async () => {
+    const kit = join(root, "twins");
+    const built = registry(kit, { name: "kit", slug: "kit" });
+    built.skill("alpha/lint@1.0.0", { body: "alpha\n" });
+    built.skill("beta/lint@1.0.0", { body: "beta\n" });
+    await built.write();
+    const dir = at("renamed");
+    await git.init(dir);
+    expect((await run("renamed", ["init", "-y", "--for", "claude-code,codex"])).code).toBe(0);
+    expect((await run("renamed", ["registry", "add", kit, "--as", "kit"])).code).toBe(0);
+    expect((await run("renamed", ["add", "kit/alpha", "--for", "claude-code", "-y"])).code).toBe(0);
+    expect((await run("renamed", ["add", "kit/beta", "--for", "codex", "-y"])).code).toBe(0);
+    const mine = join(dir, ".claude", "skills", "beta-lint");
+    await mkdir(mine, { recursive: true });
+    await writeFile(join(mine, "SKILL.md"), "mine\n");
+
+    // Both now go to every target, where only one can be `lint`.
+    const manifest = await readFile(manifestPath(dir), "utf8");
+    const everywhere = `${manifest.slice(0, manifest.indexOf("artifacts:"))}artifacts:\n  - kit/alpha\n  - kit/beta\n`;
+    await writeFile(manifestPath(dir), everywhere);
+    const updated = await run("renamed", ["update", "-y"]);
+    expect(updated.code, updated.stderr).toBe(0);
+    expect(updated.stderr).not.toContain(YOURS);
+    expect(await readFile(lockPath(dir), "utf8")).toMatch(/^ {2}beta-lint:/m);
+    expect(await readFile(join(dir, ".agents/skills/beta-lint/SKILL.md"), "utf8")).toContain(
+      "beta",
+    );
+    expect(await readFile(join(mine, "SKILL.md"), "utf8")).toBe("mine\n");
+    const again = JSON.parse((await run("renamed", ["update", "-y", "--json"])).stdout).data;
+    expect(again).toMatchObject({ changed: 0 });
+  });
+
   test("names your user scope in the hint there", async ({ home }) => {
     const mine = join(home.dir, ".claude", "skills", "lint");
     await mkdir(mine, { recursive: true });
