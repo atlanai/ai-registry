@@ -331,6 +331,17 @@ function split(values: string[] | undefined): string[] | undefined {
   return flat.length === 0 ? undefined : flat;
 }
 
+/** The first word that is not an option's value, for a command that picks its action by it. */
+export function firstWord(argv: readonly string[], accepts: Accepts): string | undefined {
+  const { positionals } = parseArgs({
+    args: [...argv],
+    options: toParseArgs(declaredBy(accepts)),
+    allowPositionals: true,
+    strict: false,
+  });
+  return positionals[0];
+}
+
 export interface Globals {
   /** The command's own words, without the global flags. */
   argv: string[];

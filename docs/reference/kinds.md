@@ -14,7 +14,7 @@ aireg skill bump <name> [patch | minor | major | <version>] [--namespace <namesp
 
 ## Description
 
-aireg has one command for each kind of artifact. `skill`, `agent`, `semantic_model` and `mcp` (for the `mcp_server` kind) are always there. In a registry whose `registry.json` lists its kinds, the commands are those kinds instead. A kind named like one of aireg's own commands, such as `status`, gets no command of its own, and aireg warns about it.
+aireg has one command for each kind of artifact. `skill`, `agent`, `semantic_model` and `mcp` (for the `mcp_server` kind) are always there. In a registry whose `registry.json` lists its kinds, the commands are those kinds instead. A kind named like one of aireg's own commands, such as `status`, gets no command of its own, and aireg warns about it. An installed adapter can add actions of its own beside `new` and `bump`, and `aireg <kind> --help` lists them. On a kind aireg always has, they also work in a registry that does not list it.
 
 ### new
 
