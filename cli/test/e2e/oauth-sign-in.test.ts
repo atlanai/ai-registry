@@ -49,10 +49,12 @@ const test = base.extend("signInServer", async ({ home: { dir: home, aireg } }, 
   dispatch: { hosts: ["registry.acme.example"] },
   capabilities: { pinsSource: false, auth: true },
   auth: {
+    address: ${JSON.stringify(ORIGIN)},
     oauth: (endpoint, config) => ({ issuer: ${JSON.stringify(issuer)}, clientId: "client-" + config.org }),
     login: async ({ oauth, config }) => ({
       credential: { ...oauth, accessToken: oauth.accessToken + "@" + config.org },
       identity: { name: "jane@acme.example" },
+      registry: { name: "acme-team", config: { org: "team" } },
     }),
   },
   connect: async () => ({
@@ -109,6 +111,23 @@ describe("auth login through OAuth", () => {
           expires_at: expect.any(String),
         },
       ]);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "declares the registry signed in to when nothing is declared, named or not",
+    async ({ aireg, home, signInServer }) => {
+      const env = { CI: "", BROWSER: signInServer.browser };
+      const login = await aireg(["auth", "login"], { env });
+      expect(login.code, login.stderr).toBe(0);
+      expect(login.stdout).toContain(`Signed in to acme-team at ${ORIGIN} as jane@acme.example.`);
+
+      const again = await aireg(["auth", "login", "acme", "--json"], { env });
+      expect(again.code, again.stderr).toBe(0);
+      expect(JSON.parse(again.stdout).data.account.registry).toBe("acme-team");
+      const manifest = await readFile(join(home.scope, "manifest.yml"), "utf8");
+      expect(manifest.match(/source:/g)).toHaveLength(1);
+      expect(manifest).toContain("org: team");
     },
   );
 });

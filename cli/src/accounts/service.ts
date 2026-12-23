@@ -23,7 +23,9 @@ import {
 } from "#core/credentials/store.ts";
 import { AiregError, ErrorCode } from "#core/errors.ts";
 import { withLease } from "#core/lease/lease.ts";
+import { unknownRegistry } from "#core/manifest/errors.ts";
 import { credentialsPath, type Scope } from "#core/store/paths.ts";
+import { type AdapterSignIn, adapterSignIn, declarationFor } from "./by-adapter.ts";
 import {
   declareRegistryFor,
   type ResolvedRegistry,
@@ -40,6 +42,7 @@ export interface LoginResult {
 }
 
 export interface LoginAccount {
+  /** One the user scope declares, or an adapter's id to sign in at that adapter's own address. */
   registry: string;
   /** Declares the registry in your user scope when its manifest does not name it yet. */
   address?: string;
@@ -101,7 +104,7 @@ function endedSession(replaced: Credential, current: Credential): boolean {
 
 /** Best effort: the registry may be unreachable, and the sign-out on this machine still stands. */
 async function revoke(
-  resolved: ResolvedRegistry,
+  resolved: Pick<ResolvedRegistry, "adapter" | "location">,
   credential: Credential,
   signal: AbortSignal,
 ): Promise<void> {
@@ -145,12 +148,15 @@ export async function resolveAccount(
   return resolveRegistry(manifest, account.registry, scope, cwd);
 }
 
-/** Upserts by registry: a fresh id per sign-in would leave every job naming the old one dangling. */
-export async function signIn(
-  input: LoginAccount,
-  given: { token?: string | undefined; oauth?: Credential | undefined },
-  signal: AbortSignal,
-): Promise<LoginResult> {
+interface SignInTarget {
+  adapter: SourceAdapter;
+  location: string;
+  config: SourceConfig;
+  /** Set when only an adapter was named, so the registry is not known until the sign-in is. */
+  byAdapter?: AdapterSignIn;
+}
+
+async function signInTarget(input: LoginAccount): Promise<SignInTarget> {
   const alias = input.registry;
   if (input.address !== undefined) {
     await declareRegistryFor(alias, {
@@ -159,12 +165,32 @@ export async function signIn(
       config: input.config ?? {},
     });
   }
-  const resolved = await resolveRegistry(await readRootManifest(), alias, "user");
+  const manifest = await readRootManifest();
+  if (manifest.registries[alias] === undefined) {
+    const byAdapter = await adapterSignIn(alias);
+    if (byAdapter !== undefined) return { ...byAdapter, config: {}, byAdapter };
+    throw unknownRegistry(alias, "user", Object.keys(manifest.registries), {
+      hint:
+        `Declare it with \`aireg registry add <address> --as ${alias} -g\`. ` +
+        `If ${alias} is an adapter, install it with \`aireg adapter install ${alias}\`.`,
+    });
+  }
+  const { adapter, location, source } = await resolveRegistry(manifest, alias, "user");
+  return { adapter, location, config: source.config ?? {} };
+}
+
+/** Upserts by registry: a fresh id per sign-in would leave every job naming the old one dangling. */
+export async function signIn(
+  input: LoginAccount,
+  given: { token?: string | undefined; oauth?: Credential | undefined },
+  signal: AbortSignal,
+): Promise<LoginResult> {
+  const { byAdapter, ...resolved } = await signInTarget(input);
   if (resolved.adapter.auth?.login === undefined) {
     throw new AdapterError(
       resolved.adapter.id,
       "invalid",
-      noSignIn(alias, resolved.adapter.credentialsHint !== undefined),
+      noSignIn(input.registry, resolved.adapter.credentialsHint !== undefined),
       { hint: resolved.adapter.credentialsHint },
     );
   }
@@ -173,7 +199,7 @@ export async function signIn(
     throw new AdapterError(
       resolved.adapter.id,
       "invalid",
-      `${alias} is at ${withoutCredentials(resolved.location)}, which is not a web address a sign-in can be bound to.`,
+      `${input.registry} is at ${withoutCredentials(resolved.location)}, which is not a web address a sign-in can be bound to.`,
     );
   }
 
@@ -181,7 +207,7 @@ export async function signIn(
   const session = await resolved.adapter.auth
     .login({
       endpoint: resolved.location,
-      config: resolved.source.config ?? {},
+      config: resolved.config,
       signal,
       token: given.token,
       ...(given.oauth === undefined ? {} : { oauth: given.oauth }),
@@ -193,6 +219,10 @@ export async function signIn(
         cause: error,
       });
     });
+  const declaring =
+    byAdapter &&
+    declarationFor(byAdapter, session.registry, await readRootManifest(), before.accounts);
+  const alias = declaring?.alias ?? input.registry;
   const held = before.accounts.find(({ registry }) => registry === alias);
   const id = held?.id ?? newAccountId();
   let saved = false;
@@ -210,6 +240,7 @@ export async function signIn(
     ) {
       await revoke(resolved, replaced.credential, signal);
     }
+    if (declaring !== undefined) await declareRegistryFor(alias, declaring.source);
     const defaultNamespace = input.defaultNamespace ?? held?.defaultNamespace;
     const account: Account = {
       id,

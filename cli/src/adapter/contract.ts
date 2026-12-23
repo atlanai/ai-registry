@@ -353,12 +353,28 @@ export interface OAuthClient {
   ports?: readonly number[] | undefined;
 }
 
+/** The registry a sign-in turned out to be for, such as the organization picked in the browser. */
+export interface SignedInRegistry {
+  /** What to call it; aireg adds a number when the name is taken. */
+  name: string;
+  /** The `config:` that selects it at the adapter's `address`. */
+  config: Readonly<Record<string, string>>;
+}
+
 /** aireg stores the credential and hands it back on connect. */
 export interface SourceAuth {
+  /**
+   * Where `aireg auth login <adapter id>` signs in when no registry has that name. aireg then
+   * declares the `registry` that `login` returns.
+   */
+  readonly address?: string;
   /** Exchanges a token, or runs its own flow, for a credential; identity is absent if unknown. */
-  login(
-    context: LoginContext,
-  ): Promise<{ credential: Credential; identity?: Identity | undefined }>;
+  login(context: LoginContext): Promise<{
+    credential: Credential;
+    identity?: Identity | undefined;
+    /** Read only for a sign-in at `address`. */
+    registry?: SignedInRegistry | undefined;
+  }>;
   /** Only for a credential that expires. A token an operator issued does not. */
   refresh?(endpoint: string, credential: Credential, signal: AbortSignal): Promise<Credential>;
   /** On sign-out, or when a new sign-in replaces the credential. */

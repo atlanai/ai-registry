@@ -5,7 +5,7 @@ Sign in to your registries, and manage the accounts aireg uses.
 ## Synopsis
 
 ```text
-aireg auth login <registry> [--address <address>] [--adapter <id>] [--token-stdin]
+aireg auth login [<registry> | <adapter>] [--address <address>] [--adapter <id>] [--token-stdin]
 aireg auth list
 aireg auth logout <registry>
 aireg auth remove <registry>
@@ -24,6 +24,10 @@ In CI, set `AIREG_TOKEN_<NAME>` instead of signing in. aireg uses it for that co
 ## aireg auth login
 
 Signs in to a registry and saves the account. The registry is found where [`aireg add`](add.md) finds it: the current project first, then your user scope. One declared only by the project is declared in your user scope too, since an account is yours, so aireg shows its address and asks first; without a terminal to ask on, pass `--yes`, or name the address with `--address`.
+
+Name an installed [adapter](adapter.md) by its id to sign in without declaring a registry first. When the adapter has an address of its own, aireg signs in there and declares what you signed in to, such as the organization you picked in the browser, in your user scope. The adapter gives the name, and aireg adds a number when it is taken. Sign in again to add another organization; one you already declared keeps its name and settings. A registry's name comes before an adapter's id. Signing in installs nothing and starts no sync.
+
+With no name, aireg signs in to the only place there is: a registry in your user scope that takes a sign-in, or an adapter with an address of its own. With more than one it asks which, and without a terminal to ask on it lists them and exits with `2`.
 
 aireg names the address it signed in to and, when the registry says, who the sign-in belongs to: `Signed in to acme at https://registry.acme.example/team as jane@acme.example.`
 
@@ -59,16 +63,22 @@ Deletes an account. `rm` is the same command. An account that a job runs as is r
 {"ok": true, "data": {"accounts": [{"id": "acc_1", "registry": "acme", "defaultNamespace": "engineering", "signedIn": true, "needsSignIn": true}]}}
 ```
 
-`needsSignIn` is `false` for a registry aireg doesn't sign in to, such as a folder or a git registry. `login` returns the `account`, and the `identity` the registry reports for the sign-in when it reports one: a `name`, and the `account` it acts within where the registry has one. `logout` and `remove` return its `accountId`.
+`needsSignIn` is `false` for a registry aireg doesn't sign in to, such as a folder or a git registry. `login` returns the `account`, whose `registry` is the name it was declared under, and the `identity` the registry reports for the sign-in when it reports one: a `name`, and the `account` it acts within where the registry has one. `logout` and `remove` return its `accountId`.
 
 ## Exit status
 
 - `0`: signed in, signed out, listed or removed.
-- `1`: no account has that name, a job runs as the account being removed, the registry can't be reached, or `AIREG_TOKEN_<NAME>` is already set for that registry.
-- `2`: no registry was named, the registry needs no sign-in, the project and your user scope declare the name at different addresses, only the project declares it and there is no terminal to confirm (pass `--yes` or `--address`), or `--token-stdin` read a terminal or got no token.
+- `1`: no registry, adapter or account has that name, a job runs as the account being removed, the registry can't be reached, or `AIREG_TOKEN_<NAME>` is already set for that registry.
+- `2`: no registry was named and there is not exactly one place to sign in, the registry needs no sign-in, the project and your user scope declare the name at different addresses, only the project declares it and there is no terminal to confirm (pass `--yes` or `--address`), or `--token-stdin` read a terminal or got no token.
 - `4`: the registry refused the token, or the browser sign-in was declined, refused or not finished in time.
 
 ## Examples
+
+Sign in in your browser, to your only registry or to the one you pick:
+
+```bash
+aireg auth login
+```
 
 Sign in to the `acme` registry in your browser:
 
