@@ -43,7 +43,9 @@ test("an adapter's actions join a kind's command, in a registry of other kinds t
   expect(await said("mcp", "--help")).toMatch(/list +List them\n +import +Import them\n +new +Cre/);
   expect(await said("mcp", "import", "--help")).toContain("--dry-run");
   expect((await aireg(["mcp", "nope"])).stderr).toContain("Use list, import, new or bump.");
-  const made = await aireg(["mcp", "new", "demo", "-y"]);
+  const address = (await aireg(["mcp", "https://docs.example.com/mcp?key=synthetic"])).stderr;
+  expect(address).toContain('Unknown mcp action "<address>"');
+  const made = await aireg(["mcp", "--namespace", "import", "new", "demo", "-y"]);
   expect(made.stdout, made.stderr).toMatch(/demo.server\.json/);
 
   await writeFile(

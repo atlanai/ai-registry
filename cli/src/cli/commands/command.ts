@@ -74,7 +74,7 @@ export function runAction(
 ): Promise<void> {
   const handler = Object.hasOwn(handlers, action) ? handlers[action] : undefined;
   if (handler !== undefined) return handler();
-  const names = (spec.actions ?? []).map((a) => a.name);
+  const names = shownActions(spec).map((a) => a.name);
   const hint = `Use ${list(names, "or")}.${more === undefined ? "" : ` ${more}`}`;
   throw unknownAction(spec.name, action, names, hint);
 }

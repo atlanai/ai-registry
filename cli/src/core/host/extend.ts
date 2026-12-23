@@ -48,7 +48,7 @@ export interface CommandContribution {
   load: () => Promise<{ run: (context: HostCommandContext) => Promise<void> }>;
 }
 
-/** For help and `--map`; the adapter still parses its own argv. */
+/** The adapter parses its own argv, but `options` must be whole: they tell an action from a value. */
 interface KindActionContribution extends ActionContribution {
   usage?: readonly string[];
   options?: readonly OptionSpec[];

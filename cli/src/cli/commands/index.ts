@@ -155,21 +155,17 @@ async function kindCommands(cwd: string): Promise<{ kind: string; command: Comma
   const { kindsOf } = await import("#core/filespec/kind-manifests.ts");
   const held = await kindsOf(findRegistry(cwd));
   const added = await contributedKindActions();
-  const commands = Object.entries(held).map(([kind, manifest]) => ({
-    kind,
-    command: withAdded(
-      kindSpec(kind, manifest),
-      added.filter((one) => one.kind === kind),
-    ),
-  }));
-  // An adapter's actions are not about the registry here, so they stay without `new` and `bump`.
-  for (const [kind, manifest] of Object.entries(await kindsOf(undefined))) {
+  const kinds = { ...held, ...(await kindsOf(undefined)), ...held };
+  return Object.entries(kinds).flatMap(([kind, manifest]) => {
+    // An adapter's actions are not about the registry here, so they stay without `new` and `bump`.
+    const without =
+      held[kind] === undefined
+        ? `This registry does not list the kind ${kind}, so \`new\` and \`bump\` do not apply.`
+        : undefined;
     const theirs = added.filter((one) => one.kind === kind);
-    if (held[kind] !== undefined || theirs.length === 0) continue;
-    const without = `This registry does not list the kind ${kind}, so \`new\` and \`bump\` do not apply.`;
-    commands.push({ kind, command: withAdded(kindSpec(kind, manifest), theirs, without) });
-  }
-  return commands;
+    const command = withAdded(kindSpec(kind, manifest), theirs, without);
+    return command === undefined ? [] : [{ kind, command }];
+  });
 }
 
 function kindSpec(kind: string, manifest: KindManifest): Command {
