@@ -1,4 +1,5 @@
 import { quoted } from "#adapter/text.ts";
+import { withAdded } from "#cli/commands/kind/added.ts";
 import { NAMESPACE } from "#cli/options/flags.ts";
 import type { KindManifest } from "#core/filespec/kind-manifests.ts";
 import type { ActionContribution, CommandContribution, OptionSpec } from "#core/host/extend.ts";
@@ -15,7 +16,6 @@ import {
   RESERVED,
 } from "./builtins.ts";
 import { type ActionSpec, type Command, GROUPS, type Group } from "./command.ts";
-import { withAdded } from "./kind/added.ts";
 
 /** Loaded only when that command runs. */
 const LOADERS: Readonly<Record<string, Command["load"]>> = {
