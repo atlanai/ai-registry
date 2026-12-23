@@ -15,6 +15,7 @@ import type { Printer, Styler } from "#core/term/printer.ts";
 import { VERSION } from "#core/version.ts";
 import { autostartState, disableAutostart } from "#daemon/autostart/index.ts";
 import { probeDaemon, stopDaemon } from "#daemon/process/lifecycle.ts";
+import { type AdapterRemoval, uninstallAdapters } from "#self/adapters.ts";
 import { removeFromPath } from "#self/shell-path.ts";
 import {
   deleteFolders,
@@ -27,6 +28,10 @@ import {
 interface Found extends Footprint {
   daemon: boolean;
   autostart: boolean;
+}
+
+interface Planned extends Found {
+  adapters: AdapterRemoval[];
 }
 
 async function survey(env: NodeJS.ProcessEnv = process.env): Promise<Found> {
@@ -51,7 +56,14 @@ export async function uninstall(
   const { printer } = context;
   const found = await survey();
 
-  if (dryRun) return { action: "would-uninstall", dryRun: true, ...found };
+  if (dryRun) {
+    return {
+      action: "would-uninstall",
+      dryRun: true,
+      ...found,
+      adapters: await uninstallAdapters(true),
+    };
+  }
 
   if (!yes) {
     const step = interaction(printer, defaultIo(), false);
@@ -61,7 +73,8 @@ export async function uninstall(
         hint: `Pass -y, or --dry-run to see what it removes (${silence(step)}).`,
       });
     }
-    note(step.io, printer.errStyle, "Uninstall aireg", planLines(found, printer.errStyle));
+    const planned = { ...found, adapters: await uninstallAdapters(true) };
+    note(step.io, printer.errStyle, "Uninstall aireg", planLines(planned, printer.errStyle));
     const agreed = await confirm(
       { message: "Uninstall aireg?", style: printer.errStyle, initial: false },
       step.io,
@@ -91,6 +104,8 @@ export async function uninstall(
     });
   }
   const kept = [...untouched(), ...teardown.kept];
+  // Before the folders go, so an adapter can still read its own state there.
+  const adapters = await uninstallAdapters(false);
   const path = await removeFromPath();
   const folders = await deleteFolders();
   const failed = [...path.failed, ...folders.failed];
@@ -109,6 +124,7 @@ export async function uninstall(
     startupFiles: path.removed,
     folders: folders.deleted,
     kept,
+    adapters,
   };
 }
 
@@ -121,20 +137,26 @@ export function printUninstall(result: SelfUninstall, printer: Printer): void {
   report(printer, result);
 }
 
-function planLines(found: Found, style: Styler): string[] {
+function planLines(found: Planned, style: Styler): string[] {
   const rows: [string, string[]][] = [];
   const daemon = [found.daemon ? "stop it" : "", found.autostart ? "turn autostart off" : ""];
   if (found.daemon || found.autostart) rows.push(["daemon", [daemon.filter(Boolean).join(", ")]]);
   rows.push(["unlink", found.links.map(underHome)]);
   rows.push(["PATH", found.startupFiles.map(underHome)]);
   rows.push(["delete", found.folders.map(underHome)]);
+  rows.push(["adapter", found.adapters.flatMap(adapterLines)]);
   rows.push(["keep", [...found.kept.map(underHome), "each project's .registry/ folder"]]);
   return rows.flatMap(([label, values]) =>
     values.map((value, index) => `${style.dim(pad(index === 0 ? label : "", 8))}${value}`),
   );
 }
 
-function report(printer: Printer, done: Found): void {
+function adapterLines({ id, removed, error }: AdapterRemoval): string[] {
+  if (error !== undefined) return [`${id}: could not say what it removes. ${error}`];
+  return removed.map((path) => `${id}: ${underHome(path)}`);
+}
+
+function report(printer: Printer, done: Planned): void {
   if (done.daemon && done.autostart)
     printer.success("Stopped the daemon and turned off autostart.");
   else if (done.daemon) printer.success("Stopped the daemon.");
@@ -145,6 +167,14 @@ function report(printer: Printer, done: Found): void {
   }
   if (done.startupFiles.length > 0) {
     printer.success(`Removed aireg from PATH in ${list(done.startupFiles.map(underHome))}.`);
+  }
+  for (const { id, removed, error } of done.adapters) {
+    if (error !== undefined) {
+      printer.warning(`The ${id} adapter could not remove what it placed. ${error}`);
+    } else if (removed.length > 0) {
+      printer.success(`Removed ${plural(removed.length, "path")} the ${id} adapter placed.`);
+      for (const path of removed) printer.info(`  ${underHome(path)}`);
+    }
   }
   if (done.folders.length > 0) printer.success(`Deleted ${list(done.folders.map(underHome))}.`);
   for (const path of done.kept) {

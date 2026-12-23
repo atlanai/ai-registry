@@ -396,6 +396,21 @@ export interface Readiness {
   fix?: string;
 }
 
+/** What `aireg self uninstall` gives `uninstall`, before it deletes aireg's folders. */
+export interface UninstallContext {
+  /** Report what would be removed, and remove nothing. */
+  dryRun: boolean;
+  /** Aborted when aireg stops waiting; the uninstall goes on without this adapter. */
+  signal: AbortSignal;
+  /** This adapter's own folder, as `SourceContext.cacheDir` names it; it may not exist. */
+  cacheDir: string;
+}
+
+export interface UninstallResult {
+  /** Absolute paths removed, or under `dryRun` the ones that would be. */
+  removed: readonly string[];
+}
+
 /** Write it with `defineAdapter`. */
 export interface SourceAdapter {
   /** Matches `ADAPTER_ID`. A manifest names the adapter by it. */
@@ -422,5 +437,10 @@ export interface SourceAdapter {
   readonly engines?: { readonly aireg?: string };
   /** What this adapter needs present before it can serve anything. */
   ready?(): Promise<readonly Readiness[]>;
+  /**
+   * Removes what this adapter placed outside aireg's folders, such as hooks or config entries.
+   * A failure or timeout is reported and the uninstall goes on; older aireg never calls it.
+   */
+  uninstall?(context: UninstallContext): Promise<UninstallResult>;
   connect(context: SourceContext): Promise<SourceHandle>;
 }
