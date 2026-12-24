@@ -57,6 +57,10 @@ export function pinnedNote(row: string, pinned: string, sent: string | undefined
   return `${row} stays at ${pinned} here because the manifest pins it. Change the pin${to} to install what you published.`;
 }
 
+export function editedSinceNote(row: string): string {
+  return `${row} was edited while it was being published, so the copy here was left as it is. Run \`aireg sync\` to compare it with what was sent.`;
+}
+
 export function unservedNote(
   found: Scan,
   entry: LockArtifact,

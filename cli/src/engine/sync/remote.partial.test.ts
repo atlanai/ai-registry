@@ -7,6 +7,7 @@ const input = (name: string, version?: string) =>
   ({ name, kind: "skill", version }) as unknown as PublishInput;
 const empty = () => ({
   published: new Map<string, string | undefined>(),
+  sent: new Map<string, string>(),
   archived: new Set<string>(),
 });
 

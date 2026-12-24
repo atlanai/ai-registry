@@ -1,6 +1,6 @@
 import { digest } from "#core/fs/digest.ts";
 import { exists } from "#core/fs/tree.ts";
-import { cloneLock, type Lock } from "#core/lock.ts";
+import { cloneLock, type Lock, type LockArtifact } from "#core/lock.ts";
 import { pinOf } from "#core/manifest/match.ts";
 import { build } from "#core/plan/build/build.ts";
 import type { Action, Plan } from "#core/plan/model.ts";
@@ -23,7 +23,7 @@ import type { Loaded } from "#engine/scope/load.ts";
 import { recordServed } from "./origins.ts";
 import { narrowToRelinks, relinksIn } from "./relink.ts";
 import type { Scan } from "./scan.ts";
-import { moved, pinnedNote, unservedNote } from "./served.ts";
+import { editedSinceNote, moved, pinnedNote, unservedNote } from "./served.ts";
 
 export interface ApplyLocalOptions {
   loaded: Loaded;
@@ -31,6 +31,8 @@ export interface ApplyLocalOptions {
   scan: Scan;
   names: ReadonlySet<string>;
   published: ReadonlyMap<string, string | undefined>;
+  /** What each published copy held when it was sent; absent, it is read as it is now. */
+  sent?: ReadonlyMap<string, string>;
   /** Restages a locally edited artifact, which otherwise only warns. */
   force: boolean;
   onStep: (action: Action) => void;
@@ -42,20 +44,23 @@ export async function applyLocal({
   scan,
   names,
   published,
+  sent = new Map(),
   force,
   onStep,
 }: ApplyLocalOptions): Promise<{ changed: number; notices: ApplyNotice[] }> {
-  // A publish-only run still records, or later comparisons have no base.
-  const recording = new Set([...names, ...published.keys()]);
   const opened = new Set(scan.acquired.map((source) => source.alias));
   const moved = movedPluginLinks(loaded.lock, loaded, opened);
+  const followed = await followPublished(loaded, scan, published, sent);
+  const { restate, edited } = followed;
+  // A publish-only run still records, or later comparisons have no base. A copy edited since it
+  // was sent keeps its row and its files.
+  const recording = new Set([...names, ...published.keys()].filter((name) => !edited.has(name)));
   const relinks = relinksIn(moved, recording);
-  if (recording.size === 0 && relinks.size === 0) return { changed: 0, notices: [] };
+  if (recording.size === 0 && relinks.size === 0 && edited.size === 0)
+    return { changed: 0, notices: [] };
   // The caller holds the lease, so it covers the publish before this.
   const notices = recoveredNotices(loaded.roots, await prepareWrite(loaded));
   const targets = selectTargets(loaded.manifest, loaded.targetTable, common);
-  const followed = followPublished(loaded, scan, published);
-  const { restate } = followed;
   const plan = build(
     loaded.manifest,
     scan.pinned,
@@ -73,16 +78,17 @@ export async function applyLocal({
     },
   );
   refusePlan(plan, scan.acquired, loaded.lock);
-  await preservePublishedDigests(
-    plan,
-    scan,
-    [...published.keys()].filter((name) => !restate.has(name)),
-  );
   recordServed(recordOf(plan), scan, recording);
   // The lock as it stands, not as scanned: a folder step's rows from this run must not be reclaimed.
   const narrowed = narrowToRelinks(
     mergePlan(plan, loaded.lock, new Set([...recording, ...relinks])),
     relinks,
+  );
+  await recordSentDigests(
+    recordOf(narrowed),
+    scan,
+    [...published.keys()].filter((name) => !restate.has(name)),
+    sent,
   );
   await refuseBlocked(narrowed);
   const result = await commit({ loaded, plan: narrowed, acquired: scan.acquired, targets, onStep });
@@ -103,47 +109,67 @@ export async function applyLocal({
 }
 
 /**
- * As `aireg publish` does: a row served at the sent version is restated from it, and one pinned
- * or not served yet is reported. A folder of yours keeps its row.
+ * As `aireg publish` does: a row served at the sent version is restated from it, unless its copy
+ * was edited since, and one pinned or not served yet is reported. A folder of yours keeps its row.
  */
-function followPublished(
+async function followPublished(
   loaded: Loaded,
   scan: Scan,
   published: ReadonlyMap<string, string | undefined>,
-): { restate: Set<string>; notices: ApplyNotice[] } {
+  sent: ReadonlyMap<string, string>,
+): Promise<{ restate: Set<string>; edited: Set<string>; notices: ApplyNotice[] }> {
   const restate = new Set<string>();
+  const edited = new Set<string>();
   const notices: ApplyNotice[] = [];
   for (const [name, version] of published) {
     const entry = loaded.lock.artifacts[name];
     if (entry === undefined || entry.origin !== undefined) continue;
     const pinned = pinOf(loaded.manifest, entry);
     if (pinned !== undefined) notices.push({ message: pinnedNote(name, pinned, version) });
-    else if (moved(scan, entry, version)) restate.add(name);
-    else notices.push({ message: unservedNote(scan, entry, name, version).message });
+    else if (moved(scan, entry, version)) {
+      const held = sent.get(name);
+      const now = held === undefined ? undefined : await copyDigest(scan, name, entry);
+      if (now === undefined || now === held) {
+        restate.add(name);
+        continue;
+      }
+      edited.add(name);
+      notices.push({ message: editedSinceNote(name) });
+    } else notices.push({ message: unservedNote(scan, entry, name, version).message });
   }
-  return { restate, notices };
+  return { restate, edited, notices };
 }
 
-/** What landed upstream is exactly what is on disk, so the digest comes from disk, not a refetch. */
-async function preservePublishedDigests(
-  plan: Plan,
+/** Records what was sent, not what is on disk by now, so an edit saved meanwhile is still sent. */
+async function recordSentDigests(
+  lock: Lock,
   scan: Scan,
   published: Iterable<string>,
+  sent: ReadonlyMap<string, string>,
 ): Promise<void> {
-  const lock = recordOf(plan);
   for (const name of published) {
     const entry = lock.artifacts[name];
     if (entry === undefined) continue;
-    const copy = artifactPath(
-      scan.roots,
-      entry.registry,
-      entry.namespace,
-      entry.kind,
-      copyLeaf(name, entry.name),
-      entry.address ?? "",
-    );
-    if (await exists(copy)) entry.digest = await digest(copy);
+    const now = await copyDigest(scan, name, entry);
+    if (now !== undefined) entry.digest = sent.get(name) ?? now;
   }
+}
+
+/** What an installed copy holds now; undefined when it is gone. */
+async function copyDigest(
+  scan: Scan,
+  name: string,
+  entry: LockArtifact,
+): Promise<string | undefined> {
+  const copy = artifactPath(
+    scan.roots,
+    entry.registry,
+    entry.namespace,
+    entry.kind,
+    copyLeaf(name, entry.name),
+    entry.address ?? "",
+  );
+  return (await exists(copy)) ? digest(copy) : undefined;
 }
 
 function mergePlan(plan: Plan, previous: Lock, names: ReadonlySet<string>): Plan {
