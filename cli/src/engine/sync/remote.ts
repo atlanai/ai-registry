@@ -9,6 +9,7 @@ import { countPast } from "#core/catalog/withheld.ts";
 import type { Account } from "#core/config/model.ts";
 import { AiregError, ErrorCode } from "#core/errors.ts";
 import { offerFrom } from "#core/filespec/offer.ts";
+import { digest } from "#core/fs/digest.ts";
 import type { LockArtifact } from "#core/lock.ts";
 import type { RegistrySource } from "#core/manifest/model.ts";
 import { listedAt } from "#core/plan/acquire/sources.ts";
@@ -74,6 +75,8 @@ export interface RemoteMutationHooks {
 export interface RemoteMutationResult {
   /** Each artifact that landed, and the version it went out as. */
   published: Map<string, string | undefined>;
+  /** What each installed copy held when it was read to be sent, by name. */
+  sent: Map<string, string>;
   archived: Set<string>;
 }
 
@@ -99,7 +102,11 @@ export interface RemoteMutation {
 
 export async function mutateRemote(mutation: RemoteMutation): Promise<RemoteMutationResult> {
   const { scan, roots, source, account, operations, signal, hooks } = mutation;
-  const result: RemoteMutationResult = { published: new Map(), archived: new Set() };
+  const result: RemoteMutationResult = {
+    published: new Map(),
+    sent: new Map(),
+    archived: new Set(),
+  };
   if (![...operations.values()].some((item) => item === "publish" || item === "archive")) {
     return result;
   }
@@ -108,6 +115,7 @@ export async function mutateRemote(mutation: RemoteMutation): Promise<RemoteMuta
   const { adapter, handle } = opened;
   try {
     const staged = await stageMutations(scan, operations, hooks, account.defaultNamespace);
+    result.sent = staged.sent;
     const { archiving, publishing, archivingNames, publishingNames } = staged;
 
     // A refused archive is reported on its artifacts and must not hold back the publishes.
@@ -144,6 +152,7 @@ interface StagedMutations {
   /** Kept apart from the result, which must describe only what landed. */
   archivingNames: Set<string>;
   publishingNames: Set<string>;
+  sent: RemoteMutationResult["sent"];
   /** The first copy refused before sending, reported on its artifact while the rest go out. */
   refused: unknown;
 }
@@ -216,6 +225,7 @@ async function stageMutations(
     publishing: [],
     archivingNames: new Set<string>(),
     publishingNames: new Set<string>(),
+    sent: new Map<string, string>(),
     refused: undefined,
   };
 
@@ -277,6 +287,8 @@ async function stageInstalled(
     return;
   }
   hooks.event("publishing", item.name);
+  // Taken before the files are read, so an edit saved in between still reads as one afterwards.
+  staged.sent.set(item.name, await digest(path));
   staged.publishing.push(
     await publishInput(path, item.name, item.kind, {
       id: previous.id ?? "",

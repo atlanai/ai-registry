@@ -548,7 +548,11 @@ async function publishAndSettle(
   remoteError: unknown;
   settled: ReadonlyMap<string, ItemOutcome>;
 }> {
-  let remote: RemoteMutationResult = { published: new Map(), archived: new Set() };
+  let remote: RemoteMutationResult = {
+    published: new Map(),
+    sent: new Map(),
+    archived: new Set(),
+  };
   let remoteError: unknown;
   const refusals = new Map<string, unknown>();
   const holds = new Map<string, string>();
@@ -614,6 +618,7 @@ async function writeLocal(run: SyncRun, write: LocalWrite): Promise<ReadonlySet<
     current,
     names,
     published: remote.published,
+    sent: remote.sent,
     overrides,
     hooks,
   });
@@ -643,12 +648,13 @@ interface ReportedApply {
   current: Scan;
   names: ReadonlySet<string>;
   published: ReadonlyMap<string, string | undefined>;
+  sent: ReadonlyMap<string, string>;
   overrides: Overrides;
   hooks: SyncExecutionHooks;
 }
 
 async function applyReported(apply: ReportedApply): Promise<void> {
-  const { loaded, common, current, names, published, overrides, hooks } = apply;
+  const { loaded, common, current, names, published, sent, overrides, hooks } = apply;
   // An override is a person overruling the edit that caused the conflict, so
   // the guard against an unasked-for overwrite has nothing left to protect.
   const forced = [...overrides.values()].some((item) => item === "pull" || item === "remove-local");
@@ -658,6 +664,7 @@ async function applyReported(apply: ReportedApply): Promise<void> {
     scan: current,
     names,
     published,
+    sent,
     force: forced,
     onStep: (action) => {
       if (action.kind !== "record") {
