@@ -2,7 +2,7 @@ import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { beforeEach, describe, expect } from "vitest";
 import { exists } from "#core/fs/tree.ts";
-import { roots as makeRoots, type Roots } from "#core/store/paths.ts";
+import { roots as makeRoots, type Roots, stagingPath } from "#core/store/paths.ts";
 import { test } from "#test/kit/fixtures.ts";
 import { removal, removeContained } from "./removable.ts";
 
@@ -62,5 +62,19 @@ describe("removal in the user scope", () => {
       await removeContained(path, user, env).catch(() => {});
     }
     expect(await exists(join(keys, "id"))).toBe(true);
+  });
+});
+
+describe("shared global staging cache (#357)", () => {
+  // #357: removable.ts currently includes stagingDir(env) in boundaries(), allowing
+  // scope-level removal and recovery to delete shared content-addressed cache entries.
+  test.fails("refuses paths inside the shared global staging cache", async () => {
+    const shared = stagingPath(`sha256:${"a".repeat(64)}`, env);
+    await mkdir(shared, { recursive: true });
+    await writeFile(join(shared, "SKILL.md"), "shared cache\n");
+
+    expect(removal(shared, roots, env).how).toBe("refuse");
+    await expect(removeContained(shared, roots, env)).rejects.toThrow();
+    expect(await exists(join(shared, "SKILL.md"))).toBe(true);
   });
 });
