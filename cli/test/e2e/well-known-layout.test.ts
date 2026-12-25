@@ -20,8 +20,12 @@ const fill = tarGz([
   { path: "scripts/fill.sh", body: "#!/bin/sh\necho fill\n", mode: 0o755 },
 ]);
 
-async function serving<T>(root: string, body: (url: string) => Promise<T>): Promise<T> {
-  const site = await serveFolder(root);
+async function serving<T>(
+  root: string,
+  body: (url: string) => Promise<T>,
+  before?: Parameters<typeof serveFolder>[1],
+): Promise<T> {
+  const site = await serveFolder(root, before);
   try {
     return await body(site.url);
   } finally {
@@ -52,6 +56,31 @@ describe("a site's Agent Skills index", () => {
     );
     expect(await readFile(manifestPath(project), "utf8")).toContain("layout: well-known");
     expect(await readFile(lockPath(project), "utf8")).toContain("adapter: well-known");
+  });
+
+  test("tries a busy site again rather than failing the command", async ({
+    aireg,
+    initialised,
+    project,
+    tmp,
+  }) => {
+    const root = await wellKnownSite(join(tmp, "site"), [{ name: "greet" }]);
+    await initialised(project);
+    let busy = true;
+    await serving(
+      root,
+      async (url) => {
+        const added = await aireg(["add", url, "--all"]);
+        expect(added.code, added.stderr).toBe(0);
+      },
+      async (urlPath) => {
+        if (!urlPath.endsWith("/index.json") || !busy) return undefined;
+        busy = false;
+        return 503;
+      },
+    );
+    expect(busy).toBe(false);
+    expect(existsSync(join(project, ".claude", "skills", "greet", "SKILL.md"))).toBe(true);
   });
 
   test("installs nothing from a site whose bytes do not match its digest", async ({

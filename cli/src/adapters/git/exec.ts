@@ -27,6 +27,13 @@ export class GitError extends AdapterError {
     const text = this.stderr.toLowerCase();
     return SSO_MARKERS.some((marker) => text.includes(marker));
   }
+
+  /** The host or the network failed this time, so the same transport may succeed again. */
+  get transient(): boolean {
+    if (this.failure !== "unavailable") return false;
+    const text = this.stderr.toLowerCase();
+    return TRANSIENT_STATUS.test(text) || TRANSIENT_MARKERS.some((marker) => text.includes(marker));
+  }
 }
 
 const SSO_MARKERS = [
@@ -42,6 +49,20 @@ const AUTH_MARKERS = [
   "permission denied",
   "invalid username or password",
   "returned error: 403",
+];
+
+/** Curl's words for an HTTP status a busy or failing server answers with. */
+const TRANSIENT_STATUS = /\b(?:returned error:|http) (?:5\d\d|429)\b/;
+
+const TRANSIENT_MARKERS = [
+  "connection reset",
+  "connection refused",
+  "connection timed out",
+  "operation timed out",
+  "couldn't connect to server",
+  "early eof",
+  "transfer closed with outstanding read data",
+  "unexpected disconnect while reading sideband packet",
 ];
 
 const NOT_FOUND_MARKERS = [
@@ -68,6 +89,8 @@ function kill(child: ChildProcess): void {
 export interface GitLimits {
   timeoutMs: number;
   timeoutSetting?: string | undefined;
+  /** Further tries on one transport after a transient failure; none when absent. */
+  retries?: number | undefined;
   /** Aborting kills git, so a stopped run does not wait out a hung fetch. */
   signal?: AbortSignal | undefined;
 }
