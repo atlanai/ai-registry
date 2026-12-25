@@ -1,4 +1,4 @@
-import type { Printer } from "#core/term/printer.ts";
+import type { JsonError, Printer } from "#core/term/printer.ts";
 import { type CommandContext, type CommandSpec, runAction } from "./command.ts";
 
 /** Returned by a run that printed as it went, as `--follow` does. */
@@ -12,6 +12,8 @@ export interface Action<O, R extends object> {
   data?(result: R): object;
   /** False for a check that ran and found problems: its data still prints, under `ok: false`. */
   ok?(result: R): boolean;
+  /** Under `ok: false`, the `error` a caller reading only failures still finds beside the data. */
+  error?(result: R): JsonError | undefined;
 }
 
 interface SingleCommand<O, R extends object> extends Action<O, R> {
@@ -70,9 +72,12 @@ async function runAndPrint<O>(
   const result = await chosen.run(options, context);
   if (result === STREAMED) return;
   if (context.printer.format === "json") {
+    const ok = chosen.ok?.(result) ?? true;
+    const error = ok ? undefined : chosen.error?.(result);
     context.printer.json({
-      ok: chosen.ok?.(result) ?? true,
+      ok,
       data: chosen.data?.(result) ?? result,
+      ...(error === undefined ? {} : { error }),
     });
   } else {
     chosen.text(result, context.printer, options);
