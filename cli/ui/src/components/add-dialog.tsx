@@ -1,6 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import type { UiPlan, UiRunStarted } from "../../../src/cli/ui/protocol.ts";
+import {
+  canInstall,
+  dryRunPreview,
+  firstInstalledName,
+  installCommand,
+  installDisabledHint,
+  selectedTrust,
+  trustDescription,
+} from "../lib/install-plan.ts";
 import { rpc } from "../lib/rpc.ts";
 import { useLiveRun } from "../lib/runs.ts";
 import { CopyCommand } from "./copy-command.tsx";
@@ -23,11 +32,13 @@ const HINT = "text-[11px] text-muted";
 function Trust({
   plan,
   trust,
-  setTrust,
+  disabled,
+  onChange,
 }: {
   plan: UiPlan;
-  trust: Set<string>;
-  setTrust: (next: Set<string>) => void;
+  trust: ReadonlySet<string>;
+  disabled: boolean;
+  onChange: (next: Set<string>) => void;
 }) {
   return (
     <div className="flex flex-col gap-2 rounded-md border border-hairline bg-canvas p-3">
@@ -46,17 +57,18 @@ function Trust({
               <Checkbox
                 id={id}
                 checked={trust.has(need.plugin)}
+                disabled={disabled}
                 onCheckedChange={(checked) => {
                   const next = new Set(trust);
                   if (checked) next.add(need.plugin);
                   else next.delete(need.plugin);
-                  setTrust(next);
+                  onChange(next);
                 }}
               />
             </span>
             <label htmlFor={id} className="cursor-pointer text-[12px] leading-[1.45] text-ink">
-              <span className="font-medium">{need.plugin}</span>
-              <span className="text-muted"> runs {need.carries.join(", ")}</span>
+              <span className="font-medium">{need.plugin}</span>{" "}
+              <span className="text-muted">{trustDescription(need.carries)}</span>
             </label>
           </div>
         );
@@ -65,22 +77,18 @@ function Trust({
   );
 }
 
-function DryRun({ plan }: { plan: UiPlan }) {
-  const said = plan.changes.map(
-    (change) =>
-      `${change.action.padEnd(8)} ${change.name}${change.version ? `  v${change.version}` : ""}`,
-  );
+function DryRun({ plan, trust }: { plan: UiPlan; trust: ReadonlySet<string> }) {
+  const { tone, badge, text } = dryRunPreview(plan, trust);
   return (
     <div className="flex max-h-[220px] flex-col gap-2 overflow-y-auto rounded-lg border border-white/10 bg-ink px-4 py-3.5 font-mono text-[11.5px]">
       <div className="flex items-center justify-between border-b border-white/12 pb-1.5">
         <span className="text-[12px] font-[650] text-canvas">Dry run</span>
-        <Badge tone={plan.changes.length === 0 ? "neutral" : "ok"} className="text-[10px]">
-          {plan.changes.length === 0 ? "Nothing to do" : "Ready"}
+        <Badge tone={tone} className="text-[10px]">
+          {badge}
         </Badge>
       </div>
       <pre className="m-0 font-mono text-[11px] leading-[1.55] break-all whitespace-pre-wrap text-faint">
-        {said.length > 0 ? said.join("\n") : "Nothing would change; everything is current."}
-        {plan.output !== "" && `\n\n${plan.output}`}
+        {text}
       </pre>
     </div>
   );
@@ -115,48 +123,19 @@ function Done({
   );
 }
 
-function AddBody({ initial, onShow }: { initial: AddRequest; onShow: (name: string) => void }) {
-  const client = useQueryClient();
-  const [source, setSource] = useState(initial.source);
-  const [select, setSelect] = useState(initial.select ?? "");
-  const [trust, setTrust] = useState<Set<string>>(new Set());
-  const [started, setStarted] = useState<UiRunStarted>();
-  const plan = useMutation({
-    mutationFn: () => {
-      const names = select.split(/[\s,]+/).filter(Boolean);
-      return rpc("install.plan", {
-        source: source.trim(),
-        ...(names.length > 0 ? { select: names } : {}),
-      });
-    },
-    onSuccess: () => setTrust(new Set()),
-  });
-  const apply = useMutation({
-    mutationFn: (current: UiPlan) =>
-      rpc("install.apply", { planId: current.planId, trust: [...trust] }),
-    onSuccess: (run) => {
-      setStarted(run);
-      void client.invalidateQueries({ queryKey: ["state"] });
-    },
-  });
-  // Any edit makes the dry run stale; only a fresh plan can be applied.
-  const edit = (change: () => void) => {
-    change();
-    plan.reset();
-  };
-  const dryRun = (event: FormEvent) => {
-    event.preventDefault();
-    if (source.trim() !== "") plan.mutate();
-  };
-  if (started !== undefined) {
-    return <Done started={started} first={plan.data?.changes[0]?.name} onShow={onShow} />;
-  }
+function AddFields({
+  source,
+  select,
+  onSource,
+  onSelect,
+}: {
+  source: string;
+  select: string;
+  onSource: (value: string) => void;
+  onSelect: (value: string) => void;
+}) {
   return (
-    <form onSubmit={dryRun} className="flex flex-col gap-3.5">
-      <p className="text-[13px] leading-normal text-ink-2">
-        Install skills, agents or plugins from a declared registry, a git repository, a plugin
-        marketplace or a folder. Run the dry run first to see what would change.
-      </p>
+    <>
       <div className="flex flex-col gap-1.5">
         <label className={LABEL} htmlFor="add-source">
           Address <span className="text-[#e11d48]">*</span>
@@ -165,7 +144,7 @@ function AddBody({ initial, onShow }: { initial: AddRequest; onShow: (name: stri
           id="add-source"
           autoFocus
           value={source}
-          onChange={(event) => edit(() => setSource(event.target.value))}
+          onChange={(event) => onSource(event.target.value)}
           placeholder="e.g. acme/engineering, github.com/acme/ai-registry, or ./my-registry"
           spellCheck={false}
           className="font-mono"
@@ -181,7 +160,7 @@ function AddBody({ initial, onShow }: { initial: AddRequest; onShow: (name: stri
         <Input
           id="add-select"
           value={select}
-          onChange={(event) => edit(() => setSelect(event.target.value))}
+          onChange={(event) => onSelect(event.target.value)}
           placeholder="e.g. pr-review, reviewer (comma-separated)"
           spellCheck={false}
           className="font-mono"
@@ -190,15 +169,82 @@ function AddBody({ initial, onShow }: { initial: AddRequest; onShow: (name: stri
           Leave empty to install all artifacts, or list specific skill names.
         </span>
       </div>
+    </>
+  );
+}
+
+function AddBody({ initial, onShow }: { initial: AddRequest; onShow: (name: string) => void }) {
+  const client = useQueryClient();
+  const [source, setSource] = useState(initial.source);
+  const [select, setSelect] = useState(initial.select ?? "");
+  const [trust, setTrust] = useState<Set<string>>(new Set());
+  const [started, setStarted] = useState<UiRunStarted>();
+  const plan = useMutation({
+    mutationFn: () => {
+      const names = select.split(/[\s,]+/).filter(Boolean);
+      return rpc("install.plan", {
+        source: source.trim(),
+        ...(names.length > 0 ? { select: names } : {}),
+      });
+    },
+    onSuccess: () => {
+      setTrust(new Set());
+      apply.reset();
+    },
+  });
+  const apply = useMutation({
+    mutationFn: ({ current, trusted }: { current: UiPlan; trusted: string[] }) =>
+      rpc("install.apply", { planId: current.planId, trust: trusted }),
+    onSuccess: (run) => {
+      setStarted(run);
+      void client.invalidateQueries({ queryKey: ["state"] });
+    },
+  });
+  // Any edit makes the dry run stale; only a fresh plan can be applied.
+  const edit = (change: () => void) => {
+    change();
+    setTrust(new Set());
+    plan.reset();
+    apply.reset();
+  };
+  const updateTrust = (next: Set<string>) => {
+    setTrust(next);
+    apply.reset();
+  };
+  const dryRun = (event: FormEvent) => {
+    event.preventDefault();
+    if (source.trim() === "" || plan.isPending || apply.isPending) return;
+    apply.reset();
+    plan.mutate();
+  };
+  if (started !== undefined) {
+    return <Done started={started} first={firstInstalledName(plan.data, trust)} onShow={onShow} />;
+  }
+  const trusted = plan.data === undefined ? [] : selectedTrust(plan.data, trust);
+  const ready = canInstall(plan.data, trust);
+  return (
+    <form onSubmit={dryRun} className="flex flex-col gap-3.5">
+      <p className="text-[13px] leading-normal text-ink-2">
+        Install skills, agents or plugins from a declared registry, a git repository, a plugin
+        marketplace or a folder. Run the dry run first to see what would change.
+      </p>
+      <AddFields
+        source={source}
+        select={select}
+        onSource={(value) => edit(() => setSource(value))}
+        onSelect={(value) => edit(() => setSelect(value))}
+      />
       {plan.data !== undefined && plan.data.trustNeeded.length > 0 && (
-        <Trust plan={plan.data} trust={trust} setTrust={setTrust} />
+        <Trust plan={plan.data} trust={trust} disabled={apply.isPending} onChange={updateTrust} />
       )}
       {plan.isError && <ErrorNote error={plan.error} />}
       {apply.isError && <ErrorNote error={apply.error} />}
-      {plan.data !== undefined && <DryRun plan={plan.data} />}
-      {plan.data !== undefined && <CopyCommand command={plan.data.command} />}
+      {plan.data !== undefined && <DryRun plan={plan.data} trust={trust} />}
+      {plan.data !== undefined && (
+        <CopyCommand command={installCommand(plan.data.command, trusted)} />
+      )}
       <div className="mt-2 flex items-center justify-between border-t border-hairline pt-2.5">
-        <Button type="submit" disabled={source.trim() === "" || plan.isPending}>
+        <Button type="submit" disabled={source.trim() === "" || plan.isPending || apply.isPending}>
           {plan.isPending ? "Running the dry run…" : "Dry run"}
         </Button>
         <div className="flex gap-2">
@@ -207,11 +253,11 @@ function AddBody({ initial, onShow }: { initial: AddRequest; onShow: (name: stri
           </DialogClose>
           <Button
             variant="primary"
-            disabled={plan.data === undefined || plan.data.changes.length === 0 || apply.isPending}
-            title={plan.data === undefined ? "Run the dry run first" : undefined}
-            onClick={() => plan.data !== undefined && apply.mutate(plan.data)}
+            disabled={!ready || apply.isPending}
+            title={installDisabledHint(plan.data, trust)}
+            onClick={() => plan.data !== undefined && apply.mutate({ current: plan.data, trusted })}
           >
-            Install
+            {apply.isPending ? "Installing…" : "Install"}
           </Button>
         </div>
       </div>

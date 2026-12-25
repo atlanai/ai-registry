@@ -17,6 +17,7 @@ export default defineConfig({
             "scripts/**/*.test.ts",
             "packaging/**/*.test.ts",
             "test/architecture.test.ts",
+            "ui/src/**/*.test.ts",
           ],
         },
       },
