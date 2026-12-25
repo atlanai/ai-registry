@@ -28,6 +28,29 @@ async function put(root: string, path: string, body: string): Promise<void> {
   await writeFile(join(root, path), body);
 }
 
+interface Envelope {
+  apiVersion: string;
+  kind: string;
+  metadata: Record<string, unknown>;
+  files: unknown[];
+  relationships?: Record<string, unknown>[];
+}
+
+interface Versions {
+  versions: Record<string, unknown>[];
+}
+
+async function editJson<T>(root: string, path: string, change: (document: T) => void) {
+  const at = join(root, path);
+  const document = JSON.parse(await readFile(at, "utf8")) as T;
+  change(document);
+  await writeFile(at, JSON.stringify(document));
+}
+
+const LINT_ENVELOPE = "artifacts/eng/skill/lint/1.0.0/artifact.json";
+const REVIEWER_ENVELOPE = "artifacts/eng/agent/reviewer/0.3.0/artifact.json";
+const ZEROS = `sha256:${"0".repeat(64)}`;
+
 interface Case {
   name: string;
   build?: (registry: Builder) => Builder;
@@ -104,6 +127,42 @@ const CASES: Case[] = [
     path: "artifacts/eng/skill/lint/1.0.0/hosts",
     message: "is a symlink",
   },
+  {
+    name: "a relative blob_url outside the registry",
+    edit: (root) =>
+      editJson<Record<string, unknown>>(root, "registry.json", (document) => {
+        document.blob_url = "../blobs/{digest}";
+      }),
+    path: "registry.json",
+    message: "blob_url must stay inside the registry",
+  },
+  {
+    name: "an artifact listed twice in index.json",
+    edit: (root) =>
+      editJson<{ entries: unknown[] }>(root, "index.json", (document) => {
+        document.entries.push(document.entries[0]);
+      }),
+    path: "index.json",
+    message: "lists eng/skill/lint twice",
+  },
+  {
+    name: "a version listed twice in versions.json",
+    edit: (root) =>
+      editJson<Versions>(root, "artifacts/eng/skill/lint/versions.json", (document) => {
+        document.versions.push({ ...document.versions[0] });
+      }),
+    path: "artifacts/eng/skill/lint/versions.json",
+    message: "lists 1.0.0 twice",
+  },
+  {
+    name: "an envelope named for another folder",
+    edit: (root) =>
+      editJson<Envelope>(root, LINT_ENVELOPE, (envelope) => {
+        envelope.metadata.name = "format";
+      }),
+    path: LINT_ENVELOPE,
+    message: "metadata.name is format, but its folder says lint",
+  },
 ];
 
 describe("validateRoot", () => {
@@ -128,6 +187,74 @@ describe("validateRoot", () => {
 
 const ACME = join(dirname(fileURLToPath(import.meta.url)), "../../../../../examples/acme-registry");
 const RUBRIC_BLOB = "blobs/sha256/28eb2235f00fa89d30904eb6e4a3625dca764a66a67aa9d55c56218c5138fc0c";
+
+describe("validateRoot against the spec's schemas and edges", () => {
+  test("names each document its schema refuses", async ({ root }) => {
+    await clean(root).write();
+    await editJson<Record<string, unknown>>(root, "registry.json", (document) => {
+      document.description = 42;
+    });
+    await editJson<{ entries: Record<string, unknown>[] }>(root, "index.json", (document) => {
+      (document.entries[0] as Record<string, unknown>).status = "live";
+    });
+    await editJson<Versions>(root, "artifacts/eng/skill/lint/versions.json", (document) => {
+      const [{ published_at: _dropped, ...row } = {}, ...rest] = document.versions;
+      document.versions = [row, ...rest];
+    });
+    await editJson<Envelope>(root, LINT_ENVELOPE, (envelope) => {
+      envelope.files = [];
+    });
+
+    const { problems } = await validateRoot(root);
+
+    for (const [path, message] of [
+      ["registry.json", "`description` must be string"],
+      ["index.json", "`entries.0.status` must be equal to one of the allowed values"],
+      ["artifacts/eng/skill/lint/versions.json", "`versions.0.published_at` is required"],
+      [LINT_ENVELOPE, "`files` must NOT have fewer than 1 items"],
+    ] as const) {
+      expect(problems).toContainEqual(
+        expect.objectContaining({ path, message: expect.stringContaining(message) }),
+      );
+    }
+  });
+
+  test("holds derived_from edges to the spec's rules", async ({ root }) => {
+    await clean(root).write();
+    await editJson<Envelope>(root, REVIEWER_ENVELOPE, (envelope) => {
+      envelope.relationships = [
+        {
+          rel_type: "depends_on",
+          to: "eng/skill/lint@1.0.0",
+          registry_url: "https://registry.example.com",
+        },
+        { rel_type: "derived_from", to: "eng/skill/lint@1.0.0", digest: ZEROS },
+        {
+          rel_type: "derived_from",
+          to: "eng/agent/reviewer@0.1.0",
+          registry_url: "https://registry.example.com",
+        },
+      ];
+    });
+
+    const { problems } = await validateRoot(root);
+
+    for (const message of [
+      "has 2 derived_from edges, and a version has at most one source",
+      "has a depends_on edge with registry_url, which only a derived_from edge takes",
+      "is derived from eng/skill/lint@1.0.0, which is not of kind agent",
+      "is derived from eng/skill/lint@1.0.0, whose content digest is sha256:",
+      "is derived from eng/agent/reviewer@0.1.0 at a registry_url, so its edge needs",
+    ]) {
+      expect(problems).toContainEqual(
+        expect.objectContaining({
+          path: "artifacts/eng/agent/reviewer/0.3.0",
+          message: expect.stringContaining(message),
+        }),
+      );
+    }
+  });
+});
 
 describe("validateRoot on blob storage", () => {
   test("names the blob, not the version, when a released blob is gone", async ({ root }) => {

@@ -6,7 +6,7 @@ import { parse } from "yaml";
 import { formatLock, parseLock } from "#core/lock.ts";
 import { EXPORT_KEYS, MANIFEST_KEYS, REGISTRY_KEYS } from "#core/manifest/model.ts";
 import { parseManifest } from "#core/manifest/parse.ts";
-import { GENERATED, kindCopies, render } from "#scripts/schema/generate.ts";
+import { GENERATED, render, specCopies } from "#scripts/schema/generate.ts";
 
 const SCHEMAS = join(import.meta.dirname, "..", "..", "schema");
 const FIXTURES = join(import.meta.dirname, "..", "fixtures");
@@ -87,7 +87,7 @@ test("the manifest schema describes every key the parser reads", () => {
 test("the published schemas are what the definitions and the spec produce", () => {
   const expected = {
     ...Object.fromEntries(Object.entries(GENERATED).map(([name, def]) => [name, render(def)])),
-    ...kindCopies(),
+    ...specCopies(),
   };
   for (const [name, text] of Object.entries(expected)) {
     const onDisk = readFileSync(join(SCHEMAS, name), "utf8");
