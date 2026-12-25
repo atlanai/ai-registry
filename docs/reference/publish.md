@@ -8,6 +8,7 @@ Publish artifacts to a registry, as new versions.
 aireg publish [<path> | <glob> | <name>]... [--to <registry>/<namespace>[/<name>[@<version>]]]
               [--to <folder>/<namespace>]
               [--bump patch | minor | major] [-m <message>] [--changed-since <commit>]
+              [--format text | markdown]
               [-g] [-y] [--dry-run] [--force]
 ```
 
@@ -73,11 +74,39 @@ Into a registry folder, an agent goes in as `AGENT.md`. A coding agent's own fil
 | `--bump patch | minor | major` | How far to move the version. Defaults to `patch`. |
 | `-m`, `--message <message>` | The change message, for a registry that records one. Defaults to a message naming each artifact and its version. A registry folder records none, so put it in your git commit instead. |
 | `--changed-since <commit>` | Publish only the artifacts whose files changed since this git commit. The commit must be in the repository's history. |
+| `--format text \| markdown` | Output format for the report. Defaults to `text`. Use `markdown` for a pull request summary; cannot be combined with `--json`. |
 | `--force` | Publish an edit made on an older version over a newer one published since. |
 | `-y`, `--yes` | Publish without asking. With no arguments, publish everything edited here. |
 | `--dry-run` | Print what would be published, and send nothing. |
 
 `publish` also takes `-g`. Outside a project it uses your user scope and says so. See [Command options](options.md#command-options).
+
+## Markdown output
+
+With `--format markdown`, `publish` writes a GitHub-Flavored Markdown report to stdout instead of interactive text output.
+Combine it with `--dry-run` and `--changed-since` to preview in a pull request what a merge will publish, including new versions, unchanged artifacts, skipped exports, warnings, and validation problems:
+
+```bash
+aireg publish '.claude/skills/*' --to ./registry/engineering \
+  --dry-run --changed-since origin/main --format markdown
+```
+
+```markdown
+## Publish preflight
+
+Target: `./registry/engineering` (changes since `origin/main`)
+
+2 artifacts would be published.
+
+| Artifact | Kind | Change | Version | Details |
+| --- | --- | --- | --- | --- |
+| `engineering/deploy` | skill | new | `0.1.0` | 1 file |
+| `engineering/lint` | skill | update | `0.1.0` -> `0.1.1` | 1 file changed |
+```
+
+Under `--dry-run --format markdown`, validation problems across all selected artifacts are collected and listed under a `Validation problems` section alongside any valid artifacts, and `publish` still exits with a non-zero status (`1`, or `3` when an edited copy is behind the latest published version) so CI checks fail until the problems are fixed.
+Passing an unknown `--format` value or combining `--format` with `--json` exits with status `2`.
+Untrusted artifact names, paths, messages, and reasons are sanitized and escaped so they cannot break the Markdown table or inject raw HTML into pull request comments.
 
 ## JSON output
 
@@ -95,7 +124,7 @@ When the registry holds the version it would serve back by its status, such as `
 
 - `0`: published, nothing new to publish, a dry run, or canceled at a question.
 - `1`: the registry isn't declared, a path isn't a skill or an agent or holds a symlink, nothing matches an argument, a skill would fail `aireg registry validate`, or the version is already published.
-- `2`: the registry doesn't accept published work, as a git registry doesn't, `--to` names no namespace or an invalid name, an artifact has nowhere to go, nothing was named without `--yes` and aireg can't ask, `--changed-since` names a commit that isn't in the repository, or a `--to` path isn't inside a registry folder.
+- `2`: the registry doesn't accept published work, as a git registry doesn't, `--to` names no namespace or an invalid name, an artifact has nowhere to go, nothing was named without `--yes` and aireg can't ask, `--changed-since` names a commit that isn't in the repository, `--format` has an unknown value or is combined with `--json`, or a `--to` path isn't inside a registry folder.
 - `3`: the artifact was edited from an older version than the one published since. Install the newer version and redo the edit, or pass `--force`.
 
 ## Repository exports

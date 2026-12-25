@@ -1,6 +1,7 @@
 import { BUMPS } from "#adapter/semver.ts";
 import type { CommandSpec } from "#cli/commands/command.ts";
 import { DRY_RUN, FORCE, USER } from "#cli/options/flags.ts";
+import { PUBLISH_FORMATS } from "./options.ts";
 
 export const PUBLISH_COMMAND: CommandSpec = {
   name: "publish",
@@ -40,6 +41,12 @@ export const PUBLISH_COMMAND: CommandSpec = {
       flag: "--changed-since",
       value: "<commit>",
       describe: "Only the artifacts whose files changed since this commit",
+    },
+    {
+      flag: "--format",
+      value: "<format>",
+      choices: PUBLISH_FORMATS,
+      describe: "How to print the report: text or markdown",
     },
     { ...FORCE, describe: "Publish an edit made on an older version over a newer one" },
     DRY_RUN,

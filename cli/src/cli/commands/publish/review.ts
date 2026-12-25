@@ -19,13 +19,15 @@ interface Review {
   dryRun: boolean;
   asks: (alias: string) => Promise<boolean>;
   skipped: { into: string; namespace: string; skipped: readonly Skipped[] } | undefined;
+  /** Suppresses text plan lines on stdout when another formatter prints the final report. */
+  quiet?: boolean | undefined;
 }
 
 /** The plan, then one question; what is already published is shown and never sent. */
 export async function review(
   context: CommandContext,
   step: Interaction,
-  { planned, open, dryRun, asks, skipped }: Review,
+  { planned, open, dryRun, asks, skipped, quiet }: Review,
 ): Promise<Sending | undefined> {
   const printer = context.printer;
   const lines: string[] = [];
@@ -40,12 +42,13 @@ export async function review(
       for (const skip of skipped.skipped) lines.push(describeSkip(skip, skipped.namespace));
   }
   const print = () => {
+    if (quiet === true) return;
     for (const line of lines) printer.info(line);
   };
   const sending = planned.filter(({ item }) => !item.same);
   if (sending.length === 0) {
     print();
-    printer.info(printer.style.dim("Nothing new to publish."));
+    if (quiet !== true) printer.info(printer.style.dim("Nothing new to publish."));
     return undefined;
   }
   if (dryRun || !interactive(step)) {
@@ -69,7 +72,7 @@ export async function review(
     step.io,
   );
   if (!canceled(proceed) && proceed) return sending;
-  printer.info("Canceled. Nothing was published.");
+  if (quiet !== true) printer.info("Canceled. Nothing was published.");
   return undefined;
 }
 

@@ -27,6 +27,8 @@ export async function sendTo(
     checkout: string | undefined;
     /** Collects the push for a checkout, printed once publish knows git would take it. */
     pushes: string[];
+    /** Suppresses stdout status lines when another formatter renders the final report. */
+    quiet?: boolean | undefined;
   },
 ): Promise<PublishResult | undefined | "canceled"> {
   const { adapter, handle } = opened.source;
@@ -67,10 +69,12 @@ export async function sendTo(
     items.map((item) => item.work),
   );
   const what = items.length === 1 ? items[0]?.work.name : plural(items.length, "artifact");
-  printer.success(published?.summary ?? `Published ${what} to ${alias}.`);
-  for (const note of published?.notes ?? []) printer.info(`  ${note}`);
+  if (options.quiet !== true) {
+    printer.success(published?.summary ?? `Published ${what} to ${alias}.`);
+    for (const note of published?.notes ?? []) printer.info(`  ${note}`);
+  }
   if (options.checkout !== undefined) options.pushes.push(commitAndPush(message, options.checkout));
-  else if (published?.summary === undefined) {
+  else if (published?.summary === undefined && options.quiet !== true) {
     printer.note(
       "when",
       `background jobs within ${DEFAULT_INTERVAL_WORDS}, projects on \`aireg update\``,

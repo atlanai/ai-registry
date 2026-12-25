@@ -22,9 +22,10 @@ export async function gather(
     since: string | undefined;
     found: ReadonlyMap<string, Export> | undefined;
     to: string | undefined;
+    warnings?: string[] | undefined;
   },
 ): Promise<Work[] | undefined> {
-  const { paths, since, found, to } = options;
+  const { paths, since, found, to, warnings } = options;
   const keep = async (works: Work[]) =>
     since === undefined ? works : changedSince(works, since, cwd);
 
@@ -37,7 +38,7 @@ export async function gather(
   ];
   if (paths.length > 0) works = await keep(await fromArgs(paths, loaded, cwd, again));
   else if (exported !== undefined) works = await keep(exported);
-  else works = await chooseWork(step, loaded, common, cwd, keep);
+  else works = await chooseWork(step, loaded, common, cwd, keep, warnings);
   for (const work of works ?? []) work.exported = found?.get(work.path);
   return works;
 }
@@ -49,6 +50,7 @@ async function chooseWork(
   common: CommonOptions,
   cwd: string,
   keep: (found: Work[]) => Promise<Work[]>,
+  warnings: string[] | undefined,
 ) {
   const { works, differing } = await edited(loaded, common, cwd);
   const copies = new Map<string, string[]>();
@@ -56,9 +58,9 @@ async function chooseWork(
     copies.set(name, [...(copies.get(name) ?? []), displayPath(loaded.roots, from)]);
   }
   for (const [name, paths] of copies) {
-    step.printer.warning(
-      `${paths.length} different ${name} skills, so none was taken: ${paths.join(", ")}.`,
-    );
+    const message = `${paths.length} different ${name} skills, so none was taken: ${paths.join(", ")}.`;
+    step.printer.warning(message);
+    warnings?.push(message);
   }
   if (differing.length > 0)
     step.printer.hint("Run `aireg publish <path>` to publish the one you mean.");
@@ -91,11 +93,17 @@ async function chooseWork(
 export async function reachExports(
   loaded: Loaded,
   printer: Printer,
+  options: { quiet?: boolean; warnings?: string[] } = {},
 ): Promise<Map<string, Exported> | undefined> {
   const { manifest, roots, lock } = loaded;
   if (manifest.exports.length === 0) return undefined;
   const reached = await exportsOn(manifest, roots.base, installedPaths(lock, roots.base));
-  for (const note of reached.notes) printer.info(note);
-  for (const warning of reached.warnings) printer.warning(warning);
+  if (options.quiet !== true) {
+    for (const note of reached.notes) printer.info(note);
+  }
+  for (const warning of reached.warnings) {
+    printer.warning(warning);
+    options.warnings?.push(warning);
+  }
   return reached.found;
 }
